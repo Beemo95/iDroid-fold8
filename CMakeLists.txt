@@ -17,6 +17,7 @@ add_executable(ikernel
   kernel/vm.cpp
   kernel/loader.cpp
   kernel/duo_mapping.cpp
+  kernel/duo_loader.cpp
   kernel/commpage.cpp
   kernel/path.cpp
   kernel/identity.cpp

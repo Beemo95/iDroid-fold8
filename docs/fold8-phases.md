@@ -10,7 +10,7 @@ Goal: a real V68AP iPhone19,4 guest on Galaxy Z Fold8, without root, with hardwa
 | 03A | ISA hardware diagnosis | Native scalar CPA and PAuth_LR probe results on Fold8 | Probe source added |
 | 03B | ISA compatibility | Unsupported instructions handled with verified semantics, including authentication failure; guest-mode PAC configuration accounted for | Partial scalar fallback; PAC pending |
 | 04A | Read-only x1 cache and image analysis | Selected family, mappings, slide tables and image bounds validated on real cache | Partial: cache catalog/mapping/v5 chains and QuartzCore image ownership implemented; real input pending |
-| 04B | x1 loader | Correct mappings and relocations, no legacy offsets; isolated guest executable starts | Partial: v5 relocation core and private staging mappings; guest placement and signer pending |
+| 04B | x1 loader | Correct mappings and relocations, no legacy offsets; isolated guest executable starts | Partial: x1 catalog to private staging wired; guest placement and signer pending |
 | 05A | Device identity and IOKit | Separate V68AP root/data; correct sysctl and registry; launchd runs | Pending |
 | 05B | CPU-rendered guest | backboardd and SpringBoard render and accept input | Pending |
 | 06 | GPU | Adreno/Vulkan draws real Duo guest frames | Pending |
@@ -47,3 +47,7 @@ The layout inspector now supplies a sorted VM-to-file index to the QuartzCore im
 ## Phase 04B-2 — transactional private mappings
 
 `duo_mapping::Set` validates a batch of borrowed read-only regular-file descriptors and guest ranges, stages file-backed MAP_PRIVATE views, applies the existing v5 relocation core, and makes the staged views read-only. Overlap, invalid file bounds, alignment, writable/executable protection and failed fixups reject the batch; RAII releases new views without replacing the previous batch. No fixed guest mapping or execution is enabled. The caller must keep source files stable while views exist. The host C++20 test used actual temporary files and mmap with UBSan, warnings-as-errors, -fno-exceptions and -fno-rtti; it passed. Android NDK, real firmware and PAC signer remain unverified.
+
+## Phase 04B-3 — x1 catalog to staging
+
+The native loader reads the pinned main UUID, subcache catalog and mapping/slide tables, validates guest range, dynamic region and dyld header/entry, then calls the transactional staging core. `ikernel --duo-cache-stage-check CACHE_DIR` is a standalone diagnostic; it has no PAC signer, so authenticated chains are rejected. No fixed-address mapping, guest initialization, legacy patches or execution is enabled. Source files must remain stable during the call. Android build, actual firmware and signer integration remain unverified. The boot gate is unchanged.

@@ -19,6 +19,7 @@
 #include "identity.h"
 #include "commpage.h"
 #include "loader.h"
+#include "duo_loader.h"
 #include "log.h"
 #include "path.h"
 #include "signals.h"
@@ -75,6 +76,19 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  // Diagnostic only, before guest initialization or seccomp. No signer is
+  // installed yet; authenticated fixups must fail, not be silently stripped.
+  if (argc == 3 && !strcmp(argv[1], "--duo-cache-stage-check")) {
+    duo_mapping::Set staged;
+    duo_loader::Info info;
+    std::string error;
+    if (!duo_loader::prepare(argv[2], staged, info, nullptr, nullptr, error)) {
+      fprintf(stderr, "Duo cache stage check: %s\n", error.c_str());
+      return 1;
+    }
+    printf("Duo cache staged: %zu files, %zu mappings; no guest execution\n", info.files, info.mappings);
+    return 0;
+  }
   {
     struct sigaction sa{};
     sa.sa_sigaction = host_rejects_syscall;
