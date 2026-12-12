@@ -223,6 +223,10 @@ func duoBootCmd(args []string, launch bool) error {
 		// reopened append descriptor. Retain the full log in the stage.
 		logFile, err := os.CreateTemp(dir, "duo-formatter-*.log")
 		if err != nil { return err }
+		logPath := logFile.Name()
+		if err := logFile.Close(); err != nil { return err }
+		logFile, err = os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil { return err }
 		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, os.Stdout, logFile
 		fmt.Printf("diagnostic Duo formatter log: %s\n", logFile.Name())
 		runErr := cmd.Run()
