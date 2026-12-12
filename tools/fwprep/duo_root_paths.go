@@ -51,6 +51,57 @@ func duoRegular(root, rel string) (string, error) {
 	return p, nil
 }
 
+// Resolve only guest executable paths inside an exclusively owned extracted root.
+// An absolute link is relative to the guest's root, not the Android host.
+// Do not use this for identity, status, registry, or output paths.
+func duoGuestExecutable(root, rel string) (string, error) {
+	if !filepath.IsLocal(rel) || filepath.Clean(rel) != rel || rel == "." {
+		return "", fmt.Errorf("invalid guest executable %q", rel)
+	}
+	st, err := os.Lstat(root)
+	if err != nil { return "", err }
+	if !st.IsDir() { return "", fmt.Errorf("not a real guest root: %s", root) }
+	pending := strings.Split(rel, "/")
+	resolved := []string{}
+	links := 0
+	for len(pending) > 0 {
+		part := pending[0]
+		pending = pending[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if len(resolved) == 0 { return "", fmt.Errorf("guest link traverses above root: %s", rel) }
+			resolved = resolved[:len(resolved)-1]
+			continue
+		}
+		candidate := filepath.Join(root, filepath.Join(resolved...), part)
+		st, err := os.Lstat(candidate)
+		if err != nil { return "", fmt.Errorf("guest executable %s: %w", rel, err) }
+		if st.Mode()&os.ModeSymlink != 0 {
+			links++
+			if links > 32 { return "", fmt.Errorf("guest executable link loop: %s", rel) }
+			target, err := os.Readlink(candidate)
+			if err != nil { return "", err }
+			if target == "" { return "", fmt.Errorf("empty guest link: %s", candidate) }
+			if strings.HasPrefix(target, "/") { resolved = resolved[:0] }
+			pending = append(strings.Split(target, "/"), pending...)
+			continue
+		}
+		if len(pending) != 0 && !st.IsDir() {
+			return "", fmt.Errorf("not a guest directory: %s", candidate)
+		}
+		if len(pending) == 0 {
+			if !st.Mode().IsRegular() || st.Mode().Perm()&0111 == 0 {
+				return "", fmt.Errorf("not a regular guest executable: %s", candidate)
+			}
+			return candidate, nil
+		}
+		resolved = append(resolved, part)
+	}
+	return "", fmt.Errorf("guest executable resolves to a directory: %s", rel)
+}
+
 // Only the pinned profile may be written by the experimental root preparer.
 // The values come from the reference profile, not from the Android host.
 func duoIdentityText(target, version, build string) (string, error) {

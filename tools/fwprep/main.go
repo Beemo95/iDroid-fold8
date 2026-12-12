@@ -42,6 +42,10 @@ func main() {
 		err = duoInstall(os.Args[2:])
 	case "duo-format-data":
 		err = duoBootCmd(os.Args[2:], false)
+	case "duo-resume-install":
+		step("duo-format-data")
+		err = duoBootCmd(os.Args[2:], false)
+		if err == nil { step("done") }
 	case "duo-launch":
 		err = duoBootCmd(os.Args[2:], true)
 	case "duo-inspect":
@@ -79,6 +83,7 @@ func usage() {
        fwprep duo-prepare-root (-ipsw FILE | -ipsw-socket PATH) -out NEW_DIR
        fwprep duo-install (-ipsw FILE | -ipsw-socket PATH) -out NEW_DIR -ikernel PATH
        fwprep duo-format-data -root DIR -ikernel PATH
+       fwprep duo-resume-install -root DIR -ikernel PATH
        fwprep duo-launch -root DIR -ikernel PATH
        fwprep duo-inspect CACHE_DIR
        fwprep ls IMAGE [PATH]

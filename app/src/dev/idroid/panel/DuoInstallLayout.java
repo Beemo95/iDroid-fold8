@@ -31,6 +31,31 @@ final class DuoInstallLayout {
         return new File(base, "install-" + UUID.randomUUID());
     }
 
+    // Resume only a previously completed extraction with no attempted disk creation.
+    // Never select interrupted extractors, symlinked stages, locks, or partial disks.
+    static File resumable(File base) {
+        File[] candidates = base.listFiles();
+        File best = null;
+        long bestTime = Long.MIN_VALUE;
+        if (candidates == null || Files.exists(new File(base, "active").toPath(), NOFOLLOW)) return null;
+        for (File candidate : candidates) {
+            if (!candidate.getName().matches("install-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) continue;
+            Path p = candidate.toPath(), marker = p.resolve("duo-status.txt");
+            try {
+                if (!Files.isDirectory(p, NOFOLLOW) || !Files.isDirectory(p.resolve("root"), NOFOLLOW)
+                        || Files.exists(p.resolve("disks"), NOFOLLOW)
+                        || Files.exists(p.resolve("duo-operation.lock"), NOFOLLOW)
+                        || !exact(marker, STATUS)) continue;
+                long modified = Files.getLastModifiedTime(marker, NOFOLLOW).toMillis();
+                if (best == null || modified > bestTime || (modified == bestTime && candidate.getName().compareTo(best.getName()) > 0)) {
+                    best = candidate;
+                    bestTime = modified;
+                }
+            } catch (IOException | RuntimeException ignored) { }
+        }
+        return best;
+    }
+
     private static boolean exact(Path p, String expected) throws IOException {
         byte[] bytes = expected.getBytes(StandardCharsets.UTF_8);
         return Files.isRegularFile(p, NOFOLLOW) && Files.size(p) == bytes.length

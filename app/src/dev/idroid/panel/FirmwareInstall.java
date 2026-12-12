@@ -96,15 +96,19 @@ final class FirmwareInstall {
         status.error = null;
         final boolean duo = device == Device.DUO;
         File home = Kernel.home(context), root = new File(home, "root");
-        File staging = duo ? DuoInstallLayout.stage(home) : staging(context);
+        File previous = duo ? DuoInstallLayout.resumable(home) : null;
+        final boolean resume = previous != null;
+        File staging = duo ? (resume ? previous : DuoInstallLayout.stage(home)) : staging(context);
         String libs = context.getApplicationInfo().nativeLibraryDir;
         String lastError = null;
-        File socketPath = local == null ? null : new File(home, "ipsw-" + UUID.randomUUID().toString().substring(0, 12) + ".sock");
-        try (ParcelFileDescriptor fd = local == null ? null : context.getContentResolver().openFileDescriptor(local, "r")) {
-            if (local != null && fd == null) throw new IOException("Cannot open local IPSW");
-            if (duo && fd == null) throw new IOException("Duo requires a local seekable IPSW");
+        File socketPath = local == null || resume ? null : new File(home, "ipsw-" + UUID.randomUUID().toString().substring(0, 12) + ".sock");
+        try (ParcelFileDescriptor fd = local == null || resume ? null : context.getContentResolver().openFileDescriptor(local, "r")) {
+            if (!resume && local != null && fd == null) throw new IOException("Cannot open local IPSW");
+            if (duo && !resume && fd == null) throw new IOException("Duo requires a local seekable IPSW");
             if (duo && new File(home, "active").exists()) throw new IOException("Duo active installation already exists");
-            ProcessBuilder b = duo ? new ProcessBuilder(libs + "/libfwprep.so", "duo-install",
+            ProcessBuilder b = resume ? new ProcessBuilder(libs + "/libfwprep.so", "duo-resume-install",
+                    "-root", new File(staging, "root").getPath(), "-ikernel", libs + "/libikernel.so")
+                    : duo ? new ProcessBuilder(libs + "/libfwprep.so", "duo-install",
                     "-out", staging.getPath(), "-ikernel", libs + "/libikernel.so",
                     "-ipsw-socket", socketPath.getAbsolutePath())
                     : new ProcessBuilder(libs + "/libfwprep.so", "install",
@@ -126,7 +130,12 @@ final class FirmwareInstall {
             process = b.start();
             if (stopped) process.destroyForcibly();
             if (fd != null && !stopped) sendFirmwareFd(socketPath, fd);
-            long base = 0, sampleAt = System.nanoTime(), sampleDone = 0;
+            long base = 0;
+            if (resume) {
+                for (int n = 0; n < STEPS.length - 1; n++) base += WEIGHTS[n];
+                status.done = base;
+            }
+            long sampleAt = System.nanoTime(), sampleDone = base;
             boolean finished = false;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream()));
                  java.io.BufferedWriter progressLog = duo ? new java.io.BufferedWriter(new java.io.FileWriter(new File(home, "fwprep-progress.log"))) : null) {

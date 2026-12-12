@@ -30,6 +30,13 @@ public final class DuoInstallLayoutTest {
             failPublish(dir, stage);
             write(p.resolve("duo-status.txt"), "SYSTEM_CRYPTEX_REGISTRY_DATA_DIRS_PREPARED: not bootable; disk formatting/runtime pending\n");
             write(p.resolve("root/System/Library/Caches/idroid/identity"), "machine=iPhone19,4\nboard=V68AP\nos_version=27.2.1\nos_build=24B91034\n");
+            require(DuoInstallLayout.resumable(dir).equals(stage));
+            File other = DuoInstallLayout.stage(dir);
+            write(other.toPath().resolve("root/fixture"), "partial");
+            require(DuoInstallLayout.resumable(dir).equals(stage));
+            write(p.resolve("duo-operation.lock"), "lock");
+            require(DuoInstallLayout.resumable(dir) == null);
+            Files.delete(p.resolve("duo-operation.lock"));
             write(p.resolve("disks/duo-format-ready"), "newfs_apfs exited successfully; NXSB header checked; boot unverified\n");
             try (RandomAccessFile f = new RandomAccessFile(p.resolve("disks/disk0s1").toFile(), "rw")) {
                 f.setLength(128L << 30);
@@ -38,6 +45,7 @@ public final class DuoInstallLayoutTest {
                 f.write(h);
             }
             require(DuoInstallLayout.ready(stage));
+            require(DuoInstallLayout.resumable(dir) == null);
             Path identity = p.resolve("root/System/Library/Caches/idroid/identity");
             String old = Files.readString(identity);
             Files.writeString(identity, old + "machine=iPhone14,7\n");

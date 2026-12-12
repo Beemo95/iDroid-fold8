@@ -174,9 +174,12 @@ func duoBootCmd(args []string, launch bool) error {
 		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, os.Stdout, os.Stderr
 		return cmd.Run()
 	}
-	if _, err := duoRegular(root, "sbin/newfs_apfs"); err != nil {
-		return err
-	}
+	formatter, err := duoGuestExecutable(root, "sbin/newfs_apfs")
+	if err != nil { return err }
+	guestFormatter, err := filepath.Rel(root, formatter)
+	if err != nil { return err }
+	guestFormatter = "/" + filepath.ToSlash(guestFormatter)
+	fmt.Printf("diagnostic Duo formatter: /sbin/newfs_apfs -> %s\n", guestFormatter)
 	if err := duoPrepareFirstBoot(root); err != nil {
 		return err
 	}
@@ -187,7 +190,7 @@ func duoBootCmd(args []string, launch bool) error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, kernel, "--duo-experimental", "--root", root, "--scratch", scratch, "--panel-port", "0", "--log", "load,missing", "/sbin/newfs_apfs", "-C", "-v", "System", "/dev/disk0s1")
+		cmd := exec.CommandContext(ctx, kernel, "--duo-experimental", "--root", root, "--scratch", scratch, "--panel-port", "0", "--log", "load,missing", guestFormatter, "-C", "-v", "System", "/dev/disk0s1")
 		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("%v (scratch retained: %s)", err, scratch)

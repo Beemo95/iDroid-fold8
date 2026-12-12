@@ -58,3 +58,35 @@ func TestDuoIdentityText(t *testing.T) {
 		}
 	}
 }
+
+func TestDuoGuestExecutable(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	for _, dir := range []string{"sbin", "System", "private/preboot/Cryptexes/OS/sbin"} {
+		if _, err := duoDirectory(root, dir, true); err != nil { t.Fatal(err) }
+	}
+	want := filepath.Join(root, "private/preboot/Cryptexes/OS/sbin/newfs_apfs")
+	if err := os.WriteFile(want, []byte("fixture"), 0755); err != nil { t.Fatal(err) }
+	for _, link := range [][2]string{
+		{"System/Cryptexes", "/private/preboot/Cryptexes"},
+		{"sbin/newfs_apfs", "/System/Cryptexes/OS/sbin/newfs_apfs"},
+		{"sbin/relative", "../System/Cryptexes/OS/sbin/newfs_apfs"},
+		{"sbin/loop", "loop"},
+		{"sbin/escape", "../../outside"},
+		{"sbin/host", filepath.Join(outside, "host-tool")},
+		{"sbin/directory", "/System"},
+		{"sbin/broken", "/not-present"},
+		{"sbin/notexec", "/plain"},
+	} {
+		if err := os.Symlink(link[1], filepath.Join(root, link[0])); err != nil { t.Fatal(err) }
+	}
+	if err := os.WriteFile(filepath.Join(outside, "host-tool"), []byte("host"), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root, "plain"), []byte("fixture"), 0600); err != nil { t.Fatal(err) }
+	for _, rel := range []string{"sbin/newfs_apfs", "sbin/relative", "private/preboot/Cryptexes/OS/sbin/newfs_apfs"} {
+		got, err := duoGuestExecutable(root, rel)
+		if err != nil || got != want { t.Fatalf("%s: %s %v", rel, got, err) }
+	}
+	for _, rel := range []string{"sbin/loop","sbin/escape","sbin/host","sbin/directory","sbin/broken","sbin/notexec","../outside","/bin/sh"} {
+		if got, err := duoGuestExecutable(root, rel); err == nil { t.Fatalf("accepted %s -> %s", rel, got) }
+	}
+	if _, err := duoRegular(root, "sbin/newfs_apfs"); err == nil { t.Fatal("strict metadata check unexpectedly follows symlinks") }
+}
