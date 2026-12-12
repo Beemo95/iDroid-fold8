@@ -69,7 +69,8 @@ final class Kernel {
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer, an 8-bit framebuffer
         // Hardware rendering, where the GPU's host starts.
         boolean phone = Device.current(c) == Device.PHONE;
-        java.util.List<String> gpu = Gpu.start(c, home);
+        PanelGeometry panel = PanelConfig.forBoot(c);
+        java.util.List<String> gpu = Gpu.start(c, home, panel);
         cmd.addAll(gpu);
         if (phone && gpu.isEmpty()) {
             // Drawn on the CPU, going Home from an app can abort backboardd ("found !=
@@ -88,6 +89,12 @@ final class Kernel {
             cmd.add(String.valueOf(port));
         }
         cmd.addAll(extra);
+        // Use exactly the same snapshot for the guest and gpu-host. A display change
+        // during a running boot must not silently terminate the guest.
+        if (panel != null) {
+            cmd.add("--panel");
+            cmd.add(panel.panelSpec());
+        }
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
         try {
@@ -98,7 +105,7 @@ final class Kernel {
                     .start();
             panelPort = port;
             savePort(c, port);
-            Log.i(TAG, "booted: " + ikernel);
+            Log.i(TAG, "booted: " + ikernel + (panel == null ? "" : " panel=" + panel.panelSpec()));
             return State.RUNNING;
         } catch (IOException e) {
             Log.e(TAG, "cannot start ikernel", e);

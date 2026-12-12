@@ -170,4 +170,9 @@
     <string name="update_available">有新版本 %1$s</string>
     <string name="update_failed">检查失败：%1$s</string>
 
+    <string name="fold8_panel_title">实验性显示分辨率</string>
+    <string name="fold8_panel_stock">iPhone 默认（1170 × 2532）</string>
+    <string name="fold8_panel_native">当前 Android 屏幕（%1$s）</string>
+    <string name="fold8_panel_restart">重启 iOS 以应用分辨率。请先保存工作。折叠目前不会重启 iOS，也不会动态更改客体分辨率。</string>
+    <string name="fold8_panel_unavailable">无法应用显示设置。</string>
 </resources>

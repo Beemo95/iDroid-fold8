@@ -173,4 +173,9 @@
     <string name="update_available">Version %1$s is available</string>
     <string name="update_failed">Could not check: %1$s</string>
 
+    <string name="fold8_panel_title">Experimental display resolution</string>
+    <string name="fold8_panel_stock">iPhone default (1170 × 2532)</string>
+    <string name="fold8_panel_native">Active Android display (%1$s)</string>
+    <string name="fold8_panel_restart">Restart iOS to apply the selected resolution. Save your work first. Folding does not restart or dynamically resize the iOS guest yet.</string>
+    <string name="fold8_panel_unavailable">Could not apply the display setting.</string>
 </resources>

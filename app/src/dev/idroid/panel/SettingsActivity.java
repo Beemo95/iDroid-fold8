@@ -145,6 +145,15 @@ public final class SettingsActivity extends Activity {
             String detail = d.system + " " + d.version + (now ? " · " + getString(R.string.settings_device_current) : "");
             row(g, d.name, detail, v -> { if (!now) switchTo(d); });
         }
+        if (Device.current(this) == Device.PHONE) {
+            g = group(null);
+            PanelGeometry nativePanel = PanelConfig.currentDisplay(this);
+            String detail = PanelConfig.enabled(this)
+                    ? getString(R.string.fold8_panel_native, nativePanel == null
+                            ? "—" : nativePanel.modeSpec())
+                    : getString(R.string.fold8_panel_stock);
+            row(g, getString(R.string.fold8_panel_title), detail, v -> choosePanel());
+        }
         if (Device.current(this) == Device.WATCH) {
             // On a wrist by default: a watch on its charger shows Nightstand mode when left alone.
             boolean on = BatteryLink.watchOnCharger(this);
@@ -187,6 +196,54 @@ public final class SettingsActivity extends Activity {
                         });
                     }, "switch device").start();
                 })
+                .show();
+    }
+
+    /** Apply only on an explicit restart. Never reboot iOS on a hinge or activity callback. */
+    private void choosePanel() {
+        if (DownloadService.running()) {
+            android.widget.Toast.makeText(this, R.string.settings_device_busy,
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        PanelGeometry geometry = PanelConfig.currentDisplay(this);
+        CharSequence[] choices = {
+                getString(R.string.fold8_panel_stock),
+                getString(R.string.fold8_panel_native, geometry == null ? "—" : geometry.modeSpec())
+        };
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.fold8_panel_title)
+                .setSingleChoiceItems(choices, PanelConfig.enabled(this) ? 1 : 0, (dialog, index) -> {
+                    dialog.dismiss();
+                    if (index == 1 && geometry == null) {
+                        android.widget.Toast.makeText(this, R.string.fold8_panel_unavailable,
+                                android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle(R.string.fold8_panel_title)
+                            .setMessage(R.string.fold8_panel_restart)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok, (confirm, which) -> {
+                                final android.content.Context app = getApplicationContext();
+                                new Thread(() -> {
+                                    if (!PanelConfig.setEnabled(app, index == 1)) {
+                                        runOnUiThread(() -> android.widget.Toast.makeText(this,
+                                                R.string.fold8_panel_unavailable,
+                                                android.widget.Toast.LENGTH_LONG).show());
+                                        return;
+                                    }
+                                    Kernel.switchTo(app, Device.PHONE);
+                                    runOnUiThread(() -> {
+                                        startActivity(new android.content.Intent(app, MainActivity.class)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                                        | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                                        finish();
+                                    });
+                                }, "apply guest panel").start();
+                            }).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 

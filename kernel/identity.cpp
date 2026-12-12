@@ -63,6 +63,16 @@ const Identity& get() {
   return g_id;
 }
 
+bool override_phone_panel(uint32_t width, uint32_t height, uint32_t ppi) {
+  if (!phone() || width < 320 || width > 8192 || height < 320 || height > 8192 ||
+      (width & 1u) || (height & 1u) || ppi < 72 || ppi > 1000)
+    return false;
+  g_id.panel_width = width;
+  g_id.panel_height = height;
+  g_id.panel_ppi = ppi;
+  return true;
+}
+
 bool phone() { return strncmp(get().machine, "iPhone", 6) == 0; }
 
 }  // namespace idroid::identity

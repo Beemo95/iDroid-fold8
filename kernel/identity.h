@@ -23,6 +23,8 @@ struct Identity {
 
 // Read once a process, from the root set at start.
 const Identity& get();
+// Opt-in phone geometry, applied after setting the root and before the first guest fork.
+bool override_phone_panel(uint32_t width, uint32_t height, uint32_t ppi);
 // Whether the root is a phone's (the firmware iDroid was made for).
 bool phone();
 
