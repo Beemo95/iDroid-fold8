@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "duo_mapping.h"
+#include <algorithm>
+#include <cerrno>
+#include <fcntl.h>
+#include <limits>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+
+namespace idroid::duo_mapping {
+
+void View::clear() {
+  if (data_) munmap(data_, size_);
+  data_ = nullptr;
+  size_ = 0;
+  address_ = 0;
+  init_prot_ = 0;
+}
+View::~View() { clear(); }
+View::View(View&& other) noexcept { *this = std::move(other); }
+View& View::operator=(View&& other) noexcept {
+  if (this != &other) {
+    clear();
+    data_ = std::exchange(other.data_, nullptr);
+    size_ = std::exchange(other.size_, 0);
+    address_ = std::exchange(other.address_, 0);
+    init_prot_ = std::exchange(other.init_prot_, 0);
+  }
+  return *this;
+}
+
+static bool valid(const Spec& s, uint64_t base, uint64_t end, uint64_t page) {
+  constexpr uint64_t max_slide = 4u << 20;
+  const int flags = fcntl(s.fd, F_GETFL);
+  struct stat st{};
+  if (flags < 0 || (flags & O_ACCMODE) != O_RDONLY || fstat(s.fd, &st) != 0 ||
+      !S_ISREG(st.st_mode) || st.st_size < 0) return false;
+  const auto length = static_cast<uint64_t>(st.st_size);
+  if (!s.size || s.address < base || s.address >= end || s.size > end-s.address ||
+      s.address % page || s.file_offset % page || s.size % page ||
+      s.size > std::numeric_limits<size_t>::max() ||
+      s.file_offset > length || s.size > length-s.file_offset ||
+      (s.init_prot & ~7u) || (s.init_prot & 6u) == 6u) return false;
+  if (!s.slide_size) return s.slide_offset == 0;
+  return s.slide_size >= 24 && s.slide_size <= max_slide &&
+         s.slide_offset <= length && s.slide_size <= length-s.slide_offset;
+}
+
+static bool read_exact(int fd, uint8_t* buf, size_t size, uint64_t off) {
+  while (size) {
+    const auto n = pread(fd, buf, size, static_cast<off_t>(off));
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    buf += n;
+    off += static_cast<uint64_t>(n);
+    size -= static_cast<size_t>(n);
+  }
+  return true;
+}
+
+bool Set::prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
+                  duo_fixups::Sign signer, void* context) {
+  const long p = sysconf(_SC_PAGESIZE);
+  if (p <= 0 || base >= end || end > (uint64_t{1} << 56) ||
+      specs.empty() || specs.size() > 4096) return false;
+  // Validate every range before creating a single mapping.
+  auto sorted = specs;
+  std::sort(sorted.begin(), sorted.end(), [](const Spec& a, const Spec& b) {
+    return a.address < b.address;
+  });
+  uint64_t previous = base;
+  for (const auto& s : sorted) {
+    if (!valid(s, base, end, static_cast<uint64_t>(p)) || s.address < previous) return false;
+    previous = s.address + s.size;
+  }
+  std::vector<View> candidate;
+  candidate.reserve(sorted.size());
+  for (const auto& s : sorted) {
+    View v;
+    const auto size = static_cast<size_t>(s.size);
+    const int prot = PROT_READ | (s.slide_size ? PROT_WRITE : 0);
+    void* mem = mmap(nullptr, size, prot, MAP_PRIVATE, s.fd, static_cast<off_t>(s.file_offset));
+    if (mem == MAP_FAILED) return false;
+    if (mem == nullptr) { munmap(mem, size); return false; }
+    v.data_ = static_cast<uint8_t*>(mem);
+    v.address_ = s.address;
+    v.size_ = size;
+    v.init_prot_ = s.init_prot;
+    if (s.slide_size) {
+      std::vector<uint8_t> slide(static_cast<size_t>(s.slide_size));
+      if (!read_exact(s.fd, slide.data(), slide.size(), s.slide_offset) ||
+          !duo_fixups::relocate_mapping(v.data_, size, slide.data(), slide.size(),
+                                        s.address, base, end, signer, context) ||
+          mprotect(v.data_, size, PROT_READ) != 0) return false;
+    }
+    candidate.push_back(std::move(v));
+  }
+  views_.swap(candidate);
+  return true;
+}
+
+}  // namespace idroid::duo_mapping

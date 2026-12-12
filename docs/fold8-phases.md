@@ -10,7 +10,7 @@ Goal: a real V68AP iPhone19,4 guest on Galaxy Z Fold8, without root, with hardwa
 | 03A | ISA hardware diagnosis | Native scalar CPA and PAuth_LR probe results on Fold8 | Probe source added |
 | 03B | ISA compatibility | Unsupported instructions handled with verified semantics, including authentication failure; guest-mode PAC configuration accounted for | Partial scalar fallback; PAC pending |
 | 04A | Read-only x1 cache and image analysis | Selected family, mappings, slide tables and image bounds validated on real cache | Partial: cache catalog/mapping/v5 chains and QuartzCore image ownership implemented; real input pending |
-| 04B | x1 loader | Correct mappings and relocations, no legacy offsets; isolated guest executable starts | Partial: v5 relocation core; native mapping and signer integration pending |
+| 04B | x1 loader | Correct mappings and relocations, no legacy offsets; isolated guest executable starts | Partial: v5 relocation core and private staging mappings; guest placement and signer pending |
 | 05A | Device identity and IOKit | Separate V68AP root/data; correct sysctl and registry; launchd runs | Pending |
 | 05B | CPU-rendered guest | backboardd and SpringBoard render and accept input | Pending |
 | 06 | GPU | Adreno/Vulkan draws real Duo guest frames | Pending |
@@ -43,3 +43,7 @@ The layout inspector now supplies a sorted VM-to-file index to the QuartzCore im
 ## Phase 04B-1 — v5 relocation core
 
 `kernel/duo_fixups.h` decodes ordinary and authenticated shared-cache pointers using the [Apple dyld fixup-chains header](https://github.com/apple-oss-distributions/dyld/blob/main/include/mach-o/fixup-chains.h), preserves high8 and signing metadata, and applies a v5 slide table to private memory. A real signer must supply authenticated results; no production signer is selected. A failed page remains unchanged; a mapping failure requires discarding that private mapping. This is not yet wired to `map_shared_cache`. The host C++20 test was executed with UBSan and warnings as errors; the signing callback in the test is a mock, not evidence of valid PAC. Actual firmware and Android execution remain unverified. Next: private file-backed mapping, lifetime and rollback, then guest signer integration before enabling boot.
+
+## Phase 04B-2 — transactional private mappings
+
+`duo_mapping::Set` validates a batch of borrowed read-only regular-file descriptors and guest ranges, stages file-backed MAP_PRIVATE views, applies the existing v5 relocation core, and makes the staged views read-only. Overlap, invalid file bounds, alignment, writable/executable protection and failed fixups reject the batch; RAII releases new views without replacing the previous batch. No fixed guest mapping or execution is enabled. The caller must keep source files stable while views exist. The host C++20 test used actual temporary files and mmap with UBSan, warnings-as-errors, -fno-exceptions and -fno-rtti; it passed. Android NDK, real firmware and PAC signer remain unverified.
