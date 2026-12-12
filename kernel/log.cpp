@@ -5,6 +5,8 @@
 #include <sys/stat.h>
 
 #include <cstring>
+#include <cerrno>
+#include <sys/resource.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -51,12 +53,21 @@ void log_init() {
     path[n] = 0;
     int fd = open(path, O_WRONLY | O_APPEND | O_CLOEXEC);
     if (fd >= 0) {
-      dup3(fd, kLogFd, O_CLOEXEC);
+      if (fd == kLogFd) return;
+      const int result = dup3(fd, kLogFd, O_CLOEXEC);
       close(fd);
-      return;
+      if (result == kLogFd) return;
     }
   }
-  dup3(2, kLogFd, O_CLOEXEC);
+  if (dup3(2, kLogFd, O_CLOEXEC) != kLogFd) {
+    const int error = errno;
+    struct rlimit limit{};
+    const int rc = getrlimit(RLIMIT_NOFILE, &limit);
+    fprintf(stderr, "ikernel: cannot initialize log descriptor %d: %s; RLIMIT_NOFILE=%llu (query=%d)\n",
+            kLogFd, strerror(error), static_cast<unsigned long long>(limit.rlim_cur), rc);
+    fflush(stderr);
+    _exit(134);
+  }
 }
 
 bool is_log_file(int fd, const char* path) {

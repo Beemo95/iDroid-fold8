@@ -37,13 +37,16 @@ public final class DuoInstallLayoutTest {
             write(p.resolve("duo-operation.lock"), "lock");
             require(DuoInstallLayout.resumable(dir) == null);
             Files.delete(p.resolve("duo-operation.lock"));
-            write(p.resolve("disks/duo-format-ready"), "newfs_apfs exited successfully; NXSB header checked; boot unverified\n");
+            Files.createDirectories(p.resolve("disks"));
             try (RandomAccessFile f = new RandomAccessFile(p.resolve("disks/disk0s1").toFile(), "rw")) {
                 f.setLength(128L << 30);
                 byte[] h = new byte[48];
                 ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN).putInt(32, 0x4253584e).putInt(36, 4096).putLong(40, (128L << 30)/4096);
                 f.write(h);
             }
+            require(!DuoInstallLayout.ready(stage));
+            require(DuoInstallLayout.resumable(dir).equals(stage));
+            write(p.resolve("disks/duo-format-ready"), "newfs_apfs exited successfully; NXSB header checked; boot unverified\n");
             require(DuoInstallLayout.ready(stage));
             require(DuoInstallLayout.resumable(dir) == null);
             Path identity = p.resolve("root/System/Library/Caches/idroid/identity");

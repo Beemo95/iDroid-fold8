@@ -76,3 +76,19 @@ func TestDuoDiskRejectsSymlink(t *testing.T) {
 		t.Fatal("external writes", err)
 	}
 }
+
+func TestDuoArchiveFailedDisk(t *testing.T) {
+	dir := t.TempDir()
+	disks := filepath.Join(dir,"disks")
+	image := filepath.Join(disks,"disk0s1")
+	if err := duoArchiveFailedDisk(dir); err != nil { t.Fatal(err) }
+	if err := duoFormatDisk(dir, func() error { return errors.New("failed") }); err == nil { t.Fatal("accepted failure") }
+	if err := duoArchiveFailedDisk(dir); err != nil { t.Fatal(err) }
+	if _, err := os.Lstat(disks); !os.IsNotExist(err) { t.Fatal("old disk still active", err) }
+	matches, err := filepath.Glob(filepath.Join(dir,"duo-failed-format-*","disks","disk0s1"))
+	if err != nil || len(matches) != 1 { t.Fatal(matches,err) }
+	if st, err := os.Lstat(matches[0]); err != nil || st.Size()!=duoDiskSize { t.Fatal(st,err) }
+	if err := duoFormatDisk(dir,func() error { return testDiskHeader(image) }); err != nil { t.Fatal(err) }
+	if err := duoArchiveFailedDisk(dir); err == nil { t.Fatal("archived a ready disk") }
+	if err := duoCheckDisk(image); err != nil { t.Fatal(err) }
+}

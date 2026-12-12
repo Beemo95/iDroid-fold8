@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "duo_gate.h"
+#include "duo_cpa.h"
+#include "vm.h"
 #include <cstdio>
 
 #define FIXTURE(name) extern "C" uint64_t name(uint64_t,uint64_t,uint64_t)
@@ -13,12 +15,12 @@ FIXTURE(duo_lr_regs_a); FIXTURE(duo_lr_regs_b); FIXTURE(duo_lr_hint_bad_a); FIXT
 namespace idroid::duo_gate {
 bool native_check() {
   constexpr uint64_t base=0x100000000ull;
-  struct Case { const char* name; Fixture fn; uint64_t a,b,c,want; Result expected; };
+  struct Case { const char* name; Fixture fn; uint64_t a,b,c,want; Result expected; uint32_t scalar = 0; };
   const Case cases[]={
-    {"addpt",duo_addpt,base,7,0,base+7,Result::match},
-    {"subpt",duo_subpt,base,7,0,base-7,Result::match},
-    {"maddpt",duo_maddpt,3,5,base,base+15,Result::match},
-    {"msubpt",duo_msubpt,3,5,base,base-15,Result::match},
+    {"addpt",duo_addpt,base,7,0,base+7,Result::match,0x9a012000u},
+    {"subpt",duo_subpt,base,7,0,base-7,Result::match,0xda012000u},
+    {"maddpt",duo_maddpt,3,5,base,base+15,Result::match,0x9b610800u},
+    {"msubpt",duo_msubpt,3,5,base,base-15,Result::match,0x9b618800u},
     {"paciasppc",duo_paca,0,0,0,37,Result::match},
     {"pacibsppc",duo_pacb,0,0,0,37,Result::match},
     {"paca_wrong_site",duo_paca_bad_site,0,0,0,37,Result::fault},
@@ -39,8 +41,15 @@ bool native_check() {
   bool ok=true;
   for(const auto& c:cases) {
     const auto got=probe(c.fn,c.a,c.b,c.c,c.want);
-    const bool passed=got==c.expected;
-    fprintf(stderr,"Duo native gate %s: %s (result=%d expected=%d)\n",c.name,passed?"pass":"not proven",int(got),int(c.expected));
+    // Only the existing bounded CPA emulator is eligible after a real SIGILL.
+    bool software = false;
+    if (got == Result::illegal && c.scalar) {
+      uint64_t regs[31]{c.a,c.b,c.c}, sp = base;
+      software = duo_cpa::emulate(c.scalar, regs, sp, vm::kGuestHi) && regs[0] == c.want;
+    }
+    const bool passed = got == c.expected || software;
+    fprintf(stderr,"Duo gate %s: %s (native result=%d expected=%d)\n",
+            c.name,software?"scalar fallback":passed?"native pass":"not proven",int(got),int(c.expected));
     ok &= passed;
   }
   return ok;

@@ -44,7 +44,7 @@ func main() {
 		err = duoBootCmd(os.Args[2:], false)
 	case "duo-resume-install":
 		step("duo-format-data")
-		err = duoBootCmd(os.Args[2:], false)
+		err = duoBootCmd(append([]string{"-retry-failed-disk"}, os.Args[2:]...), false)
 		if err == nil { step("done") }
 	case "duo-launch":
 		err = duoBootCmd(os.Args[2:], true)

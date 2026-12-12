@@ -271,9 +271,14 @@ int main(int argc, char** argv) {
       fatal("Duo experimental boot: unsupported firmware");
     // Before shared memory initialization or guest signal handlers, verify the
     // native instructions and key lifecycle in isolated host child processes.
-    if (!duo_pac_policy::lifecycle_check() || !duo_gate::native_check())
-      fatal("Duo experimental boot: native CPU/PAC compatibility not proven");
-    logf("Duo experimental native gate passed; guest execution remains unverified");
+    const bool lifecycle = duo_pac_policy::lifecycle_check();
+    fprintf(stderr, "Duo PAC lifecycle: %s\n", lifecycle ? "pass" : "not proven");
+    const bool instructions = duo_gate::native_check();
+    fprintf(stderr, "Duo instruction compatibility: %s\n", instructions ? "pass" : "not proven");
+    if (!lifecycle || !instructions)
+      fatal("Duo experimental boot: PAC lifecycle=%s; instruction compatibility=%s",
+            lifecycle ? "pass" : "not proven", instructions ? "pass" : "not proven");
+    logf("Duo experimental compatibility gate passed; guest execution remains unverified");
   } else if (duo_experimental || duo_gpu_apps || duo_gpu_compositor) {
     fatal("--duo-experimental requires the pinned V68AP root");
   }

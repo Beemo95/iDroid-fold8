@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,6 +110,29 @@ func duoFormatDisk(dir string, format func() error) error {
 	return closeErr
 }
 
+// Archive an unpublished failed disk by rename under the operation lock.
+func duoArchiveFailedDisk(dir string) error {
+	disks := filepath.Join(dir, "disks")
+	st, err := os.Lstat(disks)
+	if os.IsNotExist(err) { return nil }
+	if err != nil { return err }
+	if !st.IsDir() { return fmt.Errorf("not a real failed disk directory") }
+	if _, err := os.Lstat(filepath.Join(disks, "duo-format-ready")); err == nil {
+		return fmt.Errorf("refusing to archive a disk with a ready marker")
+	} else if !os.IsNotExist(err) { return err }
+	st, err = os.Lstat(filepath.Join(disks, "disk0s1"))
+	if err != nil { return err }
+	if !st.Mode().IsRegular() || st.Size() != duoDiskSize { return fmt.Errorf("unexpected failed disk type or length") }
+	archive, err := os.MkdirTemp(dir, "duo-failed-format-")
+	if err != nil { return err }
+	if err := os.Rename(disks, filepath.Join(archive, "disks")); err != nil {
+		_ = os.Remove(archive)
+		return err
+	}
+	fmt.Printf("diagnostic retained failed disk: %s\n", archive)
+	return nil
+}
+
 func duoBootCmd(args []string, launch bool) error {
 	fl := flag.NewFlagSet("duo-format-data", flag.ContinueOnError)
 	if launch {
@@ -116,10 +140,11 @@ func duoBootCmd(args []string, launch bool) error {
 	}
 	rootArg := fl.String("root", "", "prepared Duo root")
 	kernelArg := fl.String("ikernel", "", "ikernel executable")
+	retry := fl.Bool("retry-failed-disk", false, "archive an unpublished failed disk and create a new one")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
-	if *rootArg == "" || *kernelArg == "" || fl.NArg() != 0 {
+	if *rootArg == "" || *kernelArg == "" || fl.NArg() != 0 || (launch && *retry) {
 		return fmt.Errorf("-root and -ikernel required")
 	}
 	root, err := filepath.Abs(*rootArg)
@@ -183,6 +208,9 @@ func duoBootCmd(args []string, launch bool) error {
 	if err := duoPrepareFirstBoot(root); err != nil {
 		return err
 	}
+	if *retry {
+		if err := duoArchiveFailedDisk(dir); err != nil { return err }
+	}
 	return duoFormatDisk(dir, func() error {
 		scratch, err := os.MkdirTemp(dir, "duo-format-scratch-")
 		if err != nil {
@@ -191,9 +219,26 @@ func duoBootCmd(args []string, launch bool) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, kernel, "--duo-experimental", "--root", root, "--scratch", scratch, "--panel-port", "0", "--log", "load,missing", guestFormatter, "-C", "-v", "System", "/dev/disk0s1")
-		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("%v (scratch retained: %s)", err, scratch)
+		// Never share a non-append parent stderr with ikernel's independently
+		// reopened append descriptor. Retain the full log in the stage.
+		logFile, err := os.CreateTemp(dir, "duo-formatter-*.log")
+		if err != nil { return err }
+		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, os.Stdout, logFile
+		fmt.Printf("diagnostic Duo formatter log: %s\n", logFile.Name())
+		runErr := cmd.Run()
+		_ = logFile.Close()
+		if runErr != nil {
+			// Copy a bounded tail to the normal firmware log for existing sharing UI.
+			if f, e := os.Open(logFile.Name()); e == nil {
+				if st, e := f.Stat(); e == nil {
+					off := max(int64(0), st.Size()-(64<<10))
+					_, _ = f.Seek(off, 0)
+					tail, _ := io.ReadAll(io.LimitReader(f, 64<<10))
+					fmt.Fprintf(os.Stderr, "Duo formatter log tail:\n%s\n", tail)
+				}
+				_ = f.Close()
+			}
+			return fmt.Errorf("%v (scratch retained: %s; log: %s)", runErr, scratch, logFile.Name())
 		}
 		return os.RemoveAll(scratch)
 	})

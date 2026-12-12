@@ -78,7 +78,10 @@ public final class DownloadService extends Service {
         if (local == null) wifi.acquire();
         new Thread(() -> {
             try {
-                if (local != null) {
+                if (Device.current(this) == Device.DUO && DuoInstallLayout.resumable(Kernel.home(this)) != null) {
+                    installing = new FirmwareInstall(this);
+                    if (!cancelled && !Kernel.hasFirmware(this)) installing.run();
+                } else if (local != null) {
                     installing = new FirmwareInstall(this, local);
                     if (!cancelled && !Kernel.hasFirmware(this)) installing.run();
                 } else {

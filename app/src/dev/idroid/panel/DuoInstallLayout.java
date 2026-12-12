@@ -31,8 +31,8 @@ final class DuoInstallLayout {
         return new File(base, "install-" + UUID.randomUUID());
     }
 
-    // Resume only a previously completed extraction with no attempted disk creation.
-    // Never select interrupted extractors, symlinked stages, locks, or partial disks.
+    // Resume a completed extraction with no disk or an unpublished failed disk.
+    // Go archives the failed disk under its operation lock before a fresh format.
     static File resumable(File base) {
         File[] candidates = base.listFiles();
         File best = null;
@@ -43,7 +43,7 @@ final class DuoInstallLayout {
             Path p = candidate.toPath(), marker = p.resolve("duo-status.txt");
             try {
                 if (!Files.isDirectory(p, NOFOLLOW) || !Files.isDirectory(p.resolve("root"), NOFOLLOW)
-                        || Files.exists(p.resolve("disks"), NOFOLLOW)
+                        || !retryableDisk(p.resolve("disks"))
                         || Files.exists(p.resolve("duo-operation.lock"), NOFOLLOW)
                         || !exact(marker, STATUS)) continue;
                 long modified = Files.getLastModifiedTime(marker, NOFOLLOW).toMillis();
@@ -54,6 +54,14 @@ final class DuoInstallLayout {
             } catch (IOException | RuntimeException ignored) { }
         }
         return best;
+    }
+
+    private static boolean retryableDisk(Path disks) throws IOException {
+        if (!Files.exists(disks, NOFOLLOW)) return true;
+        Path image = disks.resolve("disk0s1");
+        return Files.isDirectory(disks, NOFOLLOW)
+                && !Files.exists(disks.resolve("duo-format-ready"), NOFOLLOW)
+                && Files.isRegularFile(image, NOFOLLOW) && Files.size(image) == DISK_SIZE;
     }
 
     private static boolean exact(Path p, String expected) throws IOException {

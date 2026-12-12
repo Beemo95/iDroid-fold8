@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "duo_pac_policy.h"
 #include <cerrno>
+#include <cstdio>
 #include <pthread.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -22,13 +23,20 @@ namespace {
 Mode guest_mode = Mode::legacy;
 Domain guest_domain;
 }
-bool capture(Domain& out) {
+static bool capture_detail(Domain& out, bool report) {
 #if defined(__aarch64__) && defined(__linux__)
   constexpr unsigned long hwcap_paca = 1ul << 30;
   constexpr int get_enabled_keys = 61, required = 0xf;
-  if (!(getauxval(AT_HWCAP) & hwcap_paca)) return false;
+  if (!(getauxval(AT_HWCAP) & hwcap_paca)) {
+    if (report) fprintf(stderr, "Duo PAC capture: HWCAP_PACA absent\n");
+    return false;
+  }
   const int keys = prctl(get_enabled_keys, 0ul, 0ul, 0ul, 0ul);
-  if (keys < 0 || (keys & required) != required) return false;
+  const int error = errno;
+  if (keys < 0 || (keys & required) != required) {
+    if (report) fprintf(stderr, "Duo PAC capture: enabled-key mask=%d required=%d errno=%d\n", keys, required, keys < 0 ? error : 0);
+    return false;
+  }
   using Op = uint64_t (*)(uint64_t, uint64_t);
   const Op sign[] = {duo_sign_ia, duo_sign_ib, duo_sign_da, duo_sign_db};
   const Op auth[] = {duo_auth_ia, duo_auth_ib, duo_auth_da, duo_auth_db};
@@ -39,19 +47,27 @@ bool capture(Domain& out) {
       const uint64_t target = 0x180001000ull + 8*i;
       const uint64_t modifier = 0x5a5a000180002000ull + 16*i;
       const uint64_t signed_value = sign[k](target, modifier);
-      if (auth[k](signed_value, modifier) != target) return false;
+      if (auth[k](signed_value, modifier) != target) {
+        if (report) fprintf(stderr, "Duo PAC capture: round-trip failed (key index %zu)\n", k);
+        return false;
+      }
       changed |= signed_value != target;
       candidate.signatures[k*8+i] = signed_value;
     }
-    if (!changed) return false;
+    if (!changed) {
+      if (report) fprintf(stderr, "Duo PAC capture: inactive key index %zu\n", k);
+      return false;
+    }
   }
   out = candidate;
   return true;
 #else
   (void)out;
+  (void)report;
   return false;
 #endif
 }
+bool capture(Domain& out) { return capture_detail(out, false); }
 bool matches(const Domain& expected) {
   Domain current;
   return capture(current) && current == expected;
@@ -69,15 +85,22 @@ bool guest_thread_ok() {
 }
 bool lifecycle_check() {
   Domain domain;
-  if (!capture(domain)) return false;
+  if (!capture_detail(domain, true)) return false;
   // Run before starting any worker threads; no key changes in parent or child.
   const pid_t child = fork();
-  if (child < 0) return false;
+  if (child < 0) {
+    fprintf(stderr, "Duo PAC lifecycle: fork failed errno=%d\n", errno);
+    return false;
+  }
   if (!child) _exit(matches(domain) ? 0 : 1);
   int status = 0;
   pid_t got;
   do { got = waitpid(child, &status, 0); } while (got < 0 && errno == EINTR);
-  if (got != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return false;
+  if (got != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    fprintf(stderr, "Duo PAC lifecycle: fork domain not proven (wait=%d status=%#x)\n", int(got), status);
+    return false;
+  }
+  fprintf(stderr, "Duo PAC lifecycle: fork domain pass\n");
   struct Check { const Domain* domain; bool ok = false; } check{&domain};
   pthread_t worker;
   if (pthread_create(&worker, nullptr, [](void* arg) -> void* {
@@ -87,6 +110,8 @@ bool lifecycle_check() {
       }, &check) != 0) return false;
   // On join failure the stack argument must remain alive. Terminate this diagnostic.
   if (pthread_join(worker, nullptr) != 0) _exit(2);
-  return check.ok && matches(domain);
+  const bool parent = matches(domain);
+  fprintf(stderr, "Duo PAC lifecycle: thread=%s parent=%s\n", check.ok?"pass":"not proven", parent?"pass":"not proven");
+  return check.ok && parent;
 }
 }
