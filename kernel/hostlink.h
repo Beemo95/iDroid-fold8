@@ -98,7 +98,7 @@ void power(bool on);
 // How often iOS wants a motion sensor's samples (microseconds between them, 0: none).
 void sensor_interval(Sensor sensor, uint32_t us);
 
-// The picture: what the framebuffer shows now, BGRA8 or RGBA16F rows. The link
+// The picture: what the framebuffer shows now, BGRA8, RGBA8 or RGBA16F rows. The link
 // reads it between lock and unlock (lock: false if there is none), when it is told the
 // picture changed and has a client to send it to: at most kMaxFps times a second, and
 // not at all if what it reads is what it sent last.
@@ -107,6 +107,7 @@ struct Picture {
   uint32_t width, height;
   uint64_t bytes_per_row;
   bool rgba16f;
+  bool rgba8 = false;
 };
 inline constexpr int kMaxFps = 30;
 void set_scanout(bool (*lock)(Picture*), void (*unlock)());

@@ -2,6 +2,7 @@
 
 #include "signals.h"
 #include "hostlink.h"
+#include "duo_scanout.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -177,6 +178,7 @@ uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
   uint8_t* d = out->data();
   constexpr uint64_t kPrime = 0x100000001b3ull;
   uint64_t h0 = 0xcbf29ce484222325ull ^ (static_cast<uint64_t>(p.width) << 32 | p.height);
+  if (p.rgba8) h0 ^= 0x52474241ull;
   uint64_t h1 = 0x9e3779b97f4a7c15ull ^ h0;
   uint64_t h2 = 0xbf58476d1ce4e5b9ull ^ h1;
   uint64_t h3 = 0x94d049bb133111ebull ^ h2;
@@ -203,7 +205,7 @@ uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
     }
     uint32_t x = 0;
 #ifdef __aarch64__
-    for (; x + 16 <= p.width; x += 16, s += 64, d += 64) {
+    for (; !p.rgba8 && x + 16 <= p.width; x += 16, s += 64, d += 64) {
       uint8x16_t v0 = vld1q_u8(s);
       uint8x16_t v1 = vld1q_u8(s + 16);
       uint8x16_t v2 = vld1q_u8(s + 32);
@@ -224,10 +226,7 @@ uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
       uint32_t px;
       memcpy(&px, s, 4);
       h0 = (h0 ^ px) * kPrime;
-      d[0] = s[2];
-      d[1] = s[1];
-      d[2] = s[0];
-      d[3] = 0xff;
+      duo_scanout::opaque8(s, d, p.rgba8);
     }
   }
   unlock();

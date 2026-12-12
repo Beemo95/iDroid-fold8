@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "identity.h"
+#include "duo_scanout.h"
 #include "iokit.h"
 
 #include <sys/mman.h>
@@ -1060,32 +1061,32 @@ void present(uint32_t swap_id, uint32_t surface_id, bool by_host = false, bool* 
       ILOG(kMissing, "framebuffer: swap %u names surface %u, which does not exist", swap_id, surface_id);
       return;
     }
-    uint32_t w = static_cast<uint32_t>(lay.width), h = static_cast<uint32_t>(lay.height);
-    const bool rgba16f = lay.pixel_format == 0x52476841 && lay.bytes_per_element == 8;  // RGhA
-    const uint64_t bpp = rgba16f ? 8 : 4;
-    const uint64_t row_bytes = uint64_t{w} * bpp;
-    uint64_t tail_rows = 0;
-    const bool valid_layout =
-        w && h && w <= 8192 && h <= 8192 && (rgba16f || lay.bytes_per_element == 4) &&
-        lay.plane_count == 0 && lay.element_width == 1 && lay.element_height == 1 &&
-        lay.bytes_per_row >= row_bytes &&
-        !__builtin_mul_overflow(uint64_t{h - 1}, lay.bytes_per_row, &tail_rows) &&
-        tail_rows <= lay.alloc_size && row_bytes <= lay.alloc_size - tail_rows;
-    if (!valid_layout) {
+    const auto& id = identity::get();
+    const bool duo = !strcmp(id.machine, "iPhone19,4") && !strcmp(id.board, "V68AP");
+    const auto fmt = duo_scanout::layout(lay.width, lay.height, lay.bytes_per_row, lay.alloc_size,
+                                        lay.pixel_format, lay.bytes_per_element, lay.plane_count,
+                                        lay.element_width, lay.element_height, duo);
+    if (fmt == duo_scanout::Format::invalid || !base) {
       ILOG(kMissing,
-           "framebuffer: swap %u surface %u invalid layout (%ux%u, bpe=%u, stride=%llu, planes=%u, elem=%ux%u, alloc=%llu)",
-           swap_id, surface_id, w, h, lay.bytes_per_element,
+           "framebuffer: swap %u surface %u invalid layout (%llux%llu, format=%#x, bpe=%u, stride=%llu, planes=%u, elem=%ux%u, alloc=%llu)",
+           swap_id, surface_id, (unsigned long long)lay.width, (unsigned long long)lay.height,
+           lay.pixel_format, lay.bytes_per_element,
            static_cast<unsigned long long>(lay.bytes_per_row), lay.plane_count,
            lay.element_width, lay.element_height, static_cast<unsigned long long>(lay.alloc_size));
       iosurface::unhold(surface_id);
       return;
     }
+    const auto w = static_cast<uint32_t>(lay.width), h = static_cast<uint32_t>(lay.height);
+    if (duo && !said_before(0x44554f4600000000ull | lay.pixel_format))
+      logf("Duo scanout format=%#x %ux%u stride=%llu (framebuffer only, Home Screen unverified)",
+           lay.pixel_format, w, h, (unsigned long long)lay.bytes_per_row);
     uint32_t old;
     {
       std::lock_guard<std::mutex> hold(g_front.lock);
       old = g_front.id;
       g_front.id = surface_id;
-      g_front.picture = {static_cast<const uint8_t*>(base), w, h, lay.bytes_per_row, rgba16f};
+      g_front.picture = {static_cast<const uint8_t*>(base), w, h, lay.bytes_per_row,
+                         fmt == duo_scanout::Format::rgba16f, fmt == duo_scanout::Format::rgba8};
     }
     if (old) iosurface::unhold(old);
   }
