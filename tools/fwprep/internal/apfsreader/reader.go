@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"compress/zlib"
 	"crypto/sha256"
+	"crypto/sha3"
 	"crypto/sha512"
 	"encoding/binary"
 	"fmt"
@@ -271,12 +272,14 @@ func (r *Reader) block(address uint64) ([]byte, error) {
 	return block.data, nil
 }
 
-// APFS apfs_hash_type_t constants and digest widths (types/sealed.go).
+// APFS apfs_hash_type_t constants and digest widths. iOS 27 cryptex metadata
+// also declares 0x106 (sha3_256_4k); this reader accepts only 4096-byte
+// APFS blocks. Do not mask unknown type bits or try alternate hashes.
 func sealedHashSize(kind uint32) int {
 	switch kind {
-	case 1, 2: return 32
-	case 3: return 48
-	case 4: return 64
+	case 1, 2, 5, 6, 0x106: return 32
+	case 3, 7: return 48
+	case 4, 8: return 64
 	default: return 0
 	}
 }
@@ -284,9 +287,12 @@ func sealedHashSize(kind uint32) int {
 func sealedDigest(kind uint32, data []byte) (sum [sha512.Size]byte) {
 	switch kind {
 	case 1: d := sha256.Sum256(data); copy(sum[:], d[:])
-	case 2: d := sha512.Sum512_256(data); copy(sum[:], d[:])
+	case 2, 5: d := sha512.Sum512_256(data); copy(sum[:], d[:])
 	case 3: d := sha512.Sum384(data); copy(sum[:], d[:])
 	case 4: sum = sha512.Sum512(data)
+	case 6, 0x106: d := sha3.Sum256(data); copy(sum[:], d[:])
+	case 7: d := sha3.Sum384(data); copy(sum[:], d[:])
+	case 8: sum = sha3.Sum512(data)
 	}
 	return sum
 }
@@ -294,7 +300,7 @@ func sealedDigest(kind uint32, data []byte) (sum [sha512.Size]byte) {
 // SealHashDescription describes child-node verification, not verification of the volume seal.
 func (r *Reader) SealHashDescription() string {
 	if !r.sealed { return "unsealed" }
-	names := [...]string{"invalid", "SHA-256", "SHA-512/256", "SHA-384", "SHA-512"}
+	names := map[uint32]string{1: "SHA-256", 2: "SHA-512/256", 3: "SHA-384", 4: "SHA-512", 5: "SHA-512/256", 6: "SHA3-256", 7: "SHA3-384", 8: "SHA3-512", 0x106: "SHA3-256/4K"}
 	if !r.hashMetadata { return "SHA-256 (legacy default; no integrity metadata OID)" }
 	return fmt.Sprintf("%s (type %d, %d bytes)", names[r.hashType], r.hashType, r.hashSize)
 }
@@ -315,7 +321,7 @@ func (r *Reader) treeBlock(address uint64, hash []byte) ([]byte, error) {
 			block.sum, block.summed = sealedDigest(r.hashType, block.data), true
 		}
 		if !bytes.Equal(hash, block.sum[:r.hashSize]) {
-			return nil, fmt.Errorf("APFS child hash mismatch at block %#x (%s)", address, r.SealHashDescription())
+			return nil, fmt.Errorf("APFS child hash mismatch at block %#x (%s; expected %x, computed %x)", address, r.SealHashDescription(), hash, block.sum[:r.hashSize])
 		}
 	}
 	return block.data, nil

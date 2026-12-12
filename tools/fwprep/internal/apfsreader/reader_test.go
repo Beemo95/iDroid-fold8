@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"crypto/sha256"
+	"crypto/sha3"
 	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
@@ -362,9 +363,12 @@ func rangedFixtureHash(first string, hashType uint32) []byte {
 	})
 	var child []byte
 	switch hashType {
-	case 2: h := sha512.Sum512_256(block(7)); child = append(u64s(1), h[:]...)
+	case 2, 5: h := sha512.Sum512_256(block(7)); child = append(u64s(1), h[:]...)
 	case 3: h := sha512.Sum384(block(7)); child = append(u64s(1), h[:]...)
 	case 4: h := sha512.Sum512(block(7)); child = append(u64s(1), h[:]...)
+	case 6, 0x106: h := sha3.Sum256(block(7)); child = append(u64s(1), h[:]...)
+	case 7: h := sha3.Sum384(block(7)); child = append(u64s(1), h[:]...)
+	case 8: h := sha3.Sum512(block(7)); child = append(u64s(1), h[:]...)
 	default: h := sha256.Sum256(block(7)); child = append(u64s(1), h[:]...)
 	}
 	node(6, rootHashed, 1, []rec{{key(types.ROOT_DIR_INO_NUM, kindDirRec, 8), child}})
@@ -937,6 +941,7 @@ func FuzzDecodeReaderBlock(f *testing.F) {
 func TestDeclaredSealedHash(t *testing.T) {
 	for _, tc := range []struct{ kind uint32; name string }{
 		{1, "SHA-256"}, {2, "SHA-512/256"}, {3, "SHA-384"}, {4, "SHA-512"},
+		{5, "SHA-512/256"}, {6, "SHA3-256"}, {7, "SHA3-384"}, {8, "SHA3-512"}, {0x106, "SHA3-256/4K"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			image := rangedFixtureHash("fixture.loctable", tc.kind)
@@ -959,4 +964,24 @@ func TestDeclaredSealedHash(t *testing.T) {
 	le.PutUint32(meta[40:], 99)
 	sealTestBlock(meta)
 	if _, err := OpenReader(bytes.NewReader(image), int64(len(image))); !errContains(err, "unsupported APFS integrity hash type 99") { t.Fatal(err) }
+}
+
+func TestSHA3FourKiBKnownAnswer(t *testing.T) {
+	// Independently generated with Python hashlib.sha3_256(bytes(4096)).
+	const want = "a99f9ed58079237f7f0275887f0c03a0c9d7d8de4443842297fceea67e423563"
+	sum := sealedDigest(0x106, make([]byte, 4096))
+	if got := hex.EncodeToString(sum[:32]); got != want { t.Fatalf("SHA3-256/4K: %s", got) }
+	// The type is exact, not a low-byte mask that silently accepts unknown variants.
+	image := rangedFixtureHash("fixture.loctable", 0x106)
+	meta := testBlock(image, 11)
+	le.PutUint32(meta[40:], 0x206)
+	sealTestBlock(meta)
+	if _, err := OpenReader(bytes.NewReader(image), int64(len(image))); !errContains(err, "unsupported APFS integrity hash type 518") { t.Fatal(err) }
+	// A valid SHA-256 digest must not be accepted as SHA3-256/4K.
+	image = rangedFixtureHash("fixture.loctable", 1)
+	meta = testBlock(image, 11)
+	le.PutUint32(meta[40:], 0x106)
+	sealTestBlock(meta)
+	r := openTestReader(t, image)
+	if _, err := r.ReadDirID(types.ROOT_DIR_INO_NUM); !errContains(err, "APFS child hash mismatch") { t.Fatal(err) }
 }
