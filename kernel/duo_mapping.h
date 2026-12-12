@@ -52,7 +52,8 @@ class Set {
   // Failure discards every new mapping, leaving the previous batch unchanged.
   // Input files must not be concurrently modified or truncated by another process.
   bool prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
-               duo_fixups::Sign signer, void* context, std::string* error=nullptr);
+               duo_fixups::Sign signer, void* context, std::string* error=nullptr,
+               uint64_t plain_target_end=0);
   // Move private views into free reserved addresses; consume views on success
   // or after a failed move. Preflight failure leaves the staged set intact.
   bool install_reserved(const Reservation& reservation);

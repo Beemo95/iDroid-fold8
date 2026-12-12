@@ -64,7 +64,7 @@ static bool read_exact(int fd, uint8_t* buf, size_t size, uint64_t off) {
 }
 
 bool Set::prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
-                  duo_fixups::Sign signer, void* context, std::string* error) {
+                  duo_fixups::Sign signer, void* context, std::string* error, uint64_t plain_target_end) {
   if(error)error->clear();
   auto fail=[&](const char* why,const Spec* s=nullptr,int err=0) {
     if(error) {
@@ -79,6 +79,7 @@ bool Set::prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
   };
   const long p = sysconf(_SC_PAGESIZE);
   if (p <= 0 || base >= end || end > (uint64_t{1} << 56) ||
+      (plain_target_end && (plain_target_end<end || plain_target_end>(uint64_t{1}<<56))) ||
       specs.empty() || specs.size() > 4096) return fail("invalid staging batch");
   // Validate every range before creating a single mapping.
   auto sorted = specs;
@@ -93,6 +94,7 @@ bool Set::prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
   }
   std::vector<View> candidate;
   candidate.reserve(sorted.size());
+  size_t external_plain=0;
   for (const auto& s : sorted) {
     View v;
     const auto size = static_cast<size_t>(s.size);
@@ -109,7 +111,7 @@ bool Set::prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
       if (!read_exact(s.fd,slide.data(),slide.size(),s.slide_offset)) return fail("read slide info",&s,errno);
       duo_fixups::Error detail;
       if (!duo_fixups::relocate_mapping(v.data_,size,slide.data(),slide.size(),
-                                        s.address,base,end,signer,context,&detail)) {
+                                        s.address,base,end,signer,context,&detail,plain_target_end,&external_plain)) {
         fail(detail.reason?detail.reason:"slide relocation",&s);
         if(error) {
           char extra[192];
@@ -125,6 +127,7 @@ bool Set::prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
     candidate.push_back(std::move(v));
   }
   views_.swap(candidate);
+  if(external_plain) fprintf(stderr,"Duo slide v5: %zu ordinary rebase values outside cache; no extra mappings installed\n",external_plain);
   return true;
 }
 
