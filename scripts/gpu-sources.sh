@@ -51,6 +51,17 @@ plain() {
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
         GIT_COMMITTER_NAME=iDroid GIT_COMMITTER_EMAIL=idroid@localhost git "$@"
 }
+# Network operations may fail transiently on CI (DNS, TLS, remote availability).
+# Retrying still requires the exact pinned commit and successful checkout.
+retry_network() {
+    local attempt=1
+    while ! "$@"; do
+        if [ "$attempt" -ge 3 ]; then return 1; fi
+        echo "gpu-sources.sh: network command failed (attempt $attempt/3); retrying" >&2
+        sleep "$((attempt * 3))"
+        attempt=$((attempt + 1))
+    done
+}
 # A patch without what follows a hunk's line numbers: the name of the function it is in, which
 # depends on the git that wrote it (its diff drivers), not on the change.
 hunks() { sed 's/^\(@@ -[0-9,]* +[0-9,]* @@\).*/\1/'; }
@@ -118,10 +129,10 @@ clean() { [ -z "$(git -C "$1" status --porcelain)" ]; }
 apply() {
     local name=$1 dir=$2 rev=$3 p=$REPO/gpu/patches/$1
     git -C "$dir" cat-file -e "$rev^{commit}" 2>/dev/null ||
-        git -C "$dir" fetch -q --depth 1 origin "$rev" || return 1
+        retry_network git -C "$dir" fetch -q --depth 1 origin "$rev" || return 1
     git -C "$dir" checkout -q -B idroid "$rev" || return 1
     if [ -f "$dir/.gitmodules" ]; then
-        git -C "$dir" submodule update -q --init --depth 1 || return 1
+        retry_network git -C "$dir" submodule update -q --init --depth 1 || return 1
     fi
     if [ -f "$p/prepare.sh" ]; then
         local said
@@ -202,11 +213,30 @@ while read -r name url rev; do
         fi
         continue
     fi
-    if [ ! -d "$dir/.git" ]; then
-        mkdir -p "$dir"
-        git -C "$dir" init -q
-        git -C "$dir" remote add origin "$url"
-        git -C "$dir" fetch -q --depth 1 origin "$rev"
+    # A failed fetch can leave .git and origin but no HEAD. Only on Actions,
+    # recover this unfinished checkout if origin is exactly the locked URL
+    # and the working tree is empty; do not discard any developer changes.
+    incomplete=
+    if [ -d "$dir/.git" ] && [ "${GITHUB_ACTIONS:-}" = true ] &&
+        ! git -C "$dir" rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1; then
+        if [ "$(git -C "$dir" remote get-url origin 2>/dev/null || true)" = "$url" ] &&
+            [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 ! -name .git -print -quit)" ] &&
+            [ -z "$(git -C "$dir" ls-files)" ]; then
+            echo "$name: recovering an unfinished CI checkout"
+            incomplete=1
+        else
+            echo "$name: incomplete checkout with unexpected origin or files" >&2
+            status=1
+            continue
+        fi
+    fi
+    if [ ! -d "$dir/.git" ] || [ -n "$incomplete" ]; then
+        if [ ! -d "$dir/.git" ]; then
+            mkdir -p "$dir"
+            git -C "$dir" init -q
+            git -C "$dir" remote add origin "$url"
+        fi
+        retry_network git -C "$dir" fetch -q --depth 1 origin "$rev"
         if [ -d "$p" ]; then
             if apply "$name" "$dir" "$rev"; then
                 echo "$name: $rev with gpu/patches/$name, in $dir"
@@ -214,8 +244,8 @@ while read -r name url rev; do
                 status=1
             fi
         else
-            git -C "$dir" checkout -q --detach FETCH_HEAD
-            if [ -f "$dir/.gitmodules" ]; then git -C "$dir" submodule update -q --init --depth 1; fi
+            git -C "$dir" checkout -q --detach "$rev"
+            if [ -f "$dir/.gitmodules" ]; then retry_network git -C "$dir" submodule update -q --init --depth 1; fi
             echo "$name: $rev, in $dir"
         fi
         continue
@@ -224,7 +254,7 @@ while read -r name url rev; do
         # Submodules an earlier run left out (their fetch failed after the parent's): fetched now;
         # at their commits already, nothing is fetched.
         if [ "$(git -C "$dir" rev-parse HEAD)" = "$rev" ] && [ -f "$dir/.gitmodules" ]; then
-            git -C "$dir" submodule update -q --init --depth 1 || status=1
+            retry_network git -C "$dir" submodule update -q --init --depth 1 || status=1
         fi
         if [ "$(git -C "$dir" rev-parse HEAD)" != "$rev" ]; then
             echo "$name: $dir is at $(git -C "$dir" rev-parse --short HEAD), not at ${rev:0:7}"
