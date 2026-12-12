@@ -372,7 +372,8 @@ public final class SetupActivity extends Activity {
         next.setEnabled(false);
         String total = Setup.bytes(FirmwareDownload.total(this));
         Device device = Device.current(this);
-        text(body, getString(R.string.firmware_body, device.version, device.build, device.name, total, device.system), 16, WHITE);
+        text(body, getString(device == Device.DUO ? R.string.duo_firmware_body : R.string.firmware_body,
+                device.version, device.build, device.name, total, device.system), 16, WHITE);
         if (DownloadService.localRunning()) {
             text(body, getString(R.string.local_install), 15, WHITE);
             progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -395,13 +396,8 @@ public final class SetupActivity extends Activity {
             });
             text(body, getString(R.string.local_hint), 14, GREY);
         }
-        if (device == Device.DUO) {
+        if (device == Device.DUO)
             text(body, getString(R.string.duo_local_only), 15, AMBER);
-            if (!Setup.storageOkLocal(this))
-                text(body, getString(R.string.device_storage_low, Setup.bytes(Setup.freeStorage(this)),
-                        Setup.bytes(Setup.storageNeededLocal(this))), 15, RED);
-            return;
-        }
         if (FirmwareDownload.downloaded(this)) {
             // Downloaded: made into the root on this device (FirmwareInstall), which takes minutes.
             item(R.string.firmware_title, getString(R.string.firmware_downloaded), GREEN);

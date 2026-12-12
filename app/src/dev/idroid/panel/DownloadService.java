@@ -67,11 +67,6 @@ public final class DownloadService extends Service {
         }
         startForeground(NOTIFICATION, notification());
         if (running != null) return START_NOT_STICKY;
-        if (Device.current(this) == Device.DUO && (intent == null || intent.getData() == null)) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            stopSelf();
-            return START_NOT_STICKY;
-        }
         final FirmwareDownload d = new FirmwareDownload(this);
         running = d;
         final Uri local = intent == null ? null : intent.getData();
@@ -90,8 +85,16 @@ public final class DownloadService extends Service {
                     if (!FirmwareDownload.downloaded(this)) d.run();
                     else FirmwareDownload.status.phase = FirmwareDownload.Phase.DONE;
                     if (FirmwareDownload.status.phase == FirmwareDownload.Phase.DONE && !Kernel.hasFirmware(this)) {
-                        installing = new FirmwareInstall(this);
-                        installing.run();
+                        if (Device.current(this) == Device.DUO) {
+                            // Capture the path before publish() changes Kernel.home to active/.
+                            java.io.File archive = FirmwareDownload.duoArchive(this);
+                            installing = new FirmwareInstall(this, Uri.fromFile(archive));
+                            if (installing.run() && !archive.delete())
+                                android.util.Log.w("iDroid", "cannot remove installed Duo IPSW");
+                        } else {
+                            installing = new FirmwareInstall(this);
+                            installing.run();
+                        }
                     }
                 }
             } finally {

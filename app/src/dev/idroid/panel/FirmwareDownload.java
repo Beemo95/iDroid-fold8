@@ -41,6 +41,11 @@ import java.util.zip.Inflater;
  */
 final class FirmwareDownload {
     private static final String TAG = "iDroid";
+    private static final String DUO_IPSW = "iPhone19,4_27.2.1_24B91034_Restore.ipsw";
+    // Published restore checksum (ipsw.me/download/iPhone19%2C4/24B91034/).
+    private static final String DUO_SHA256 = "fd1fa0b2634c5cf8db44a7578890ce4bddd3852ca03bb99d4ebe6b2c36382645";
+
+    static File duoArchive(Context c) { return file(c, DUO_IPSW); }
 
     /** What is downloaded of the firmware of the device the app is now (Device has its members). */
     static long total(Context c) {
@@ -146,14 +151,16 @@ final class FirmwareDownload {
     }
 
     static boolean downloaded(Context c) {
-        if (Device.current(c) == Device.DUO) return false; // whole local IPSW only
+        if (Device.current(c) == Device.DUO) return duoArchive(c).isFile()
+                && duoArchive(c).length() == Device.DUO.ipswSize;
         for (String m : Device.current(c).members) if (!file(c, m).exists()) return false;
         return true;
     }
 
     /** How much is on the device: what the guide shows before a download starts again. */
     static long have(Context c) {
-        if (Device.current(c) == Device.DUO) return 0;
+        if (Device.current(c) == Device.DUO) return downloaded(c) ? Device.DUO.ipswSize
+                : bytes(chunksGot(c, DUO_IPSW, Device.DUO.ipswSize));
         long n = 0;
         for (String m : Device.current(c).members) {
             long size = sizeOf(c, m);
@@ -163,7 +170,8 @@ final class FirmwareDownload {
     }
 
     static void delete(Context c) {
-        for (String m : Device.current(c).members) {
+        String[] names = Device.current(c) == Device.DUO ? new String[] {DUO_IPSW} : Device.current(c).members;
+        for (String m : names) {
             file(c, m).delete();
             part(c, m).delete();
             chunks(c, m).delete();
@@ -221,9 +229,12 @@ final class FirmwareDownload {
             status.done = have(context);  // less what chunks cut short by a failure had of themselves
             try {
                 dir(context).mkdirs();
-                List<Member> plan = plan();
+                List<Member> plan = device == Device.DUO ? planDuo() : plan();
                 for (Member m : plan) {
-                    if (file(context, m.name).exists()) continue;
+                    if (file(context, m.name).exists()) {
+                        if (device != Device.DUO || downloaded(context)) continue;
+                        if (!file(context, m.name).delete()) throw new Failed("cannot remove invalid IPSW", false);
+                    }
                     fetch(m);
                     wait = 2;
                 }
@@ -351,6 +362,36 @@ final class FirmwareDownload {
         return plan;
     }
 
+    // Full archive: use the same range workers and journal, but verify the pinned SHA-256.
+    private List<Member> planDuo() throws IOException {
+        etag = null;
+        get(0, 1); // bind the workers to the expected archive before starting
+        Member m = new Member();
+        m.name = DUO_IPSW;
+        m.size = m.compressedSize = device.ipswSize;
+        m.data = 0;
+        return Collections.singletonList(m);
+    }
+
+    private boolean duoChecksum(File f) throws IOException {
+        java.security.MessageDigest md;
+        try { md = java.security.MessageDigest.getInstance("SHA-256"); }
+        catch (java.security.NoSuchAlgorithmException e) { throw new Failed("SHA-256 unavailable", false); }
+        byte[] buf = new byte[4 << 20];
+        try (InputStream in = new FileInputStream(f)) {
+            for (int n; (n = in.read(buf)) > 0; ) {
+                if (stopped) throw new Stopped();
+                md.update(buf, 0, n);
+            }
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : md.digest()) {
+            hex.append(Character.forDigit((b >>> 4) & 15, 16));
+            hex.append(Character.forDigit(b & 15, 16));
+        }
+        return f.length() == device.ipswSize && DUO_SHA256.equals(hex.toString());
+    }
+
     // ---- the members ----
 
     private void fetch(Member m) throws IOException {
@@ -392,7 +433,15 @@ final class FirmwareDownload {
             }
         }
         status.phase = Phase.VERIFYING;
-        if (m.method == 8) {
+        if (device == Device.DUO) {
+            if (!duoChecksum(part)) {
+                part.delete();
+                list.delete();
+                status.done = 0;
+                throw new Failed("Duo IPSW SHA-256 mismatch; download again", false);
+            }
+            if (stopped) throw new Stopped();
+        } else if (m.method == 8) {
             byte[] data = inflate(readAll(part), m.size);
             if (crc(data) != m.crc) {
                 part.delete();
@@ -638,6 +687,11 @@ final class FirmwareDownload {
         }
         // Content-Range: bytes A-B/TOTAL: the archive this build knows.
         String range = c.getHeaderField("Content-Range");
+        if (device == Device.DUO && !("bytes " + from + "-" + to + "/" + device.ipswSize).equals(range)) {
+            connections.remove(c);
+            c.disconnect();
+            throw new Failed("unexpected Duo IPSW Content-Range", false);
+        }
         if (range != null && range.contains("/")) {
             String total = range.substring(range.indexOf('/') + 1).trim();
             if (!total.equals("*") && Long.parseLong(total) != device.ipswSize)

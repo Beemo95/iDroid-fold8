@@ -25,9 +25,10 @@ enum Device {
             new long[] {51588L, 2415919104L, 8388608000L},
             new long[] {14_487_942_246L, 7_641_786_443L, 1_500_000_000L, 10_000_000L, 300_000_000L},
             50_000_000_000L, 1170f / 2532f, 1170),
-    /** Experimental local-only V68AP installation; not yet boot-proven. */
+    /** Experimental V68AP installation; not yet boot-proven. */
     DUO("iPhone19,4", "iPhone Duo (experimental)", "iOS", "27.2.1", "24B91034", "duo",
-            null, 13445557143L,
+            "https://updates.cdn-apple.com/2026FallFCS/a553d457-a2b6-4b9d-86f9-2f9d67631fd6/"
+                    + "iPhone19,4_27.2.1_24B91034_Restore.ipsw", 13445557143L,
             new String[] {"Firmware/all_flash/DeviceTree.v68ap.im4p", "141-28400-104.dmg.aea", "141-28898-100.dmg.aea", "BuildManifest.plist"},
             new long[] {74522L, 2415919104L, 9529458688L, 879262L},
             new long[] {17_000_000_000L, 8_000_000_000L, 1_500_000_000L, 10_000_000L, 300_000_000L},

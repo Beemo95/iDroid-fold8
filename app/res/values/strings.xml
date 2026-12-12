@@ -182,7 +182,8 @@
     <string name="fold8_diagnostics_detail">Run CPU and PAC checks, then share a ZIP</string>
     <string name="fold8_diagnostics_warning">Runs local CPU checks without installing or booting firmware. The ZIP also contains existing device, boot, GPU and crash logs, which may include personal paths or app details. Review before sharing.</string>
     <string name="fold8_diagnostics_open">Open settings and diagnostic logs</string>
-    <string name="duo_local_only">Experimental iPhone Duo: select the local iPhone19,4 iOS 27.2.1 (24B91034) IPSW. Automatic download is not available. Failed installs are retained for diagnostics; CPU compatibility and first boot are not yet verified.</string>
+    <string name="duo_firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: %4$s to download. The full IPSW is verified before installation.</string>
+    <string name="duo_local_only">Experimental iPhone Duo: download the matching full IPSW automatically or select a local copy. Failed installs are retained for diagnostics; CPU compatibility and first boot are not yet verified.</string>
     <string name="duo_cpu_render">iPhone Duo uses CPU rendering by default. Settings also offers experimental GPU apps or GPU compositor mode with readback.</string>
     <string name="duo_waiting_frame">Starting iPhone Duo</string>
     <string name="duo_waiting_frame_detail">Waiting for the first panel frame. Home Screen readiness is not verified.</string>
