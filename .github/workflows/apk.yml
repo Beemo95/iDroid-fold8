@@ -168,13 +168,13 @@ jobs:
           NAME=iDroid-${GITHUB_REF_NAME//\//-}
           [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
-          (cd out && shasum -a 256 "$NAME.apk" | tee "$NAME.apk.sha256")
+          (cd out && shasum -a 256 "$NAME.apk")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.NAME }}
-          path: out/
+          path: out/${{ env.NAME }}.apk
+          archive: false
           if-no-files-found: error
 
   release:
