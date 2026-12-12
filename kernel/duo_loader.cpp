@@ -119,6 +119,11 @@ bool prepare(const char* directory,duo_mapping::Set& out,Info& info,
   if (!file_size(main,n)||!header(main,n,h)||memcmp(h.data()+0x58,uuid.data(),uuid.size())!=0)
     return fail("invalid pinned x1 main header or UUID");
   Info next;
+  struct stat main_stat{};
+  if (fstat(main, &main_stat) != 0) return fail("cannot read main cache identity");
+  next.host_dev = static_cast<uint64_t>(main_stat.st_dev);
+  next.inode = static_cast<uint64_t>(main_stat.st_ino);
+  memcpy(next.uuid, h.data()+0x58, sizeof next.uuid);
   next.base=read_word(h.data()+0xe0);
   uint64_t size=read_word(h.data()+0xe8);
   if (!size||!vm::range_in_guest(next.base,size)||next.base%vm::kPage||size%vm::kPage)

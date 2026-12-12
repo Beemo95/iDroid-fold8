@@ -18,6 +18,8 @@ add_executable(ikernel
   kernel/loader.cpp
   kernel/duo_mapping.cpp
   kernel/duo_loader.cpp
+  kernel/duo_dynamic.cpp
+  kernel/duo_runtime.cpp
   kernel/duo_placement.cpp
   kernel/duo_guest_placement.cpp
   kernel/duo_pac.cpp

@@ -8,6 +8,8 @@ struct Info {
   uint64_t base = 0, end = 0, mh = 0, entry = 0;
   uint64_t dynamic_address = 0, dynamic_size = 0;
   size_t files = 0, mappings = 0;
+  uint64_t host_dev = 0, inode = 0;
+  uint8_t uuid[16] = {};
 };
 
 // Read the pinned x1 cache catalog and stage its file-backed mappings.

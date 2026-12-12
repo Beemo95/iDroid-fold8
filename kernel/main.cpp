@@ -20,6 +20,7 @@
 #include "commpage.h"
 #include "loader.h"
 #include "duo_loader.h"
+#include "duo_runtime.h"
 #include "duo_pac.h"
 #include "duo_pac_policy.h"
 #include "log.h"
@@ -79,6 +80,23 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 
 int main(int argc, char** argv) {
   // Diagnostics only, before guest initialization or seccomp.
+  if (argc == 3 && !strcmp(argv[1], "--duo-runtime-check")) {
+    log_init();
+    path::set_root(argv[2]);
+    vm::reserve_all();
+    std::string error;
+    if (!duo_runtime::prepare(loader::g_cache, error)) {
+      fprintf(stderr, "Duo runtime check: %s\n", error.c_str());
+      return 1;
+    }
+    const auto& cache = loader::g_cache;
+    printf("Duo runtime prepared: base=%#llx dyld=%#llx entry=%#llx dynamic=%#llx size=%#llx; execution NOT RUN\n",
+           (unsigned long long)cache.base, (unsigned long long)cache.dyld_mh,
+           (unsigned long long)cache.dyld_entry,
+           (unsigned long long)(cache.base+cache.dynamic_offset),
+           (unsigned long long)cache.dynamic_size);
+    return 0;
+  }
   if (argc == 2 && !strcmp(argv[1], "--duo-pac-lifecycle-check")) {
     const bool ok = duo_pac_policy::lifecycle_check();
     printf("Duo native address PAC fork/thread domain: %s\n", ok ? "pass" : "not proven");
