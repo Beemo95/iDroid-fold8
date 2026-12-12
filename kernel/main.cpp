@@ -21,6 +21,7 @@
 #include "loader.h"
 #include "duo_loader.h"
 #include "duo_runtime.h"
+#include "duo_macho.h"
 #include "duo_pac.h"
 #include "duo_pac_policy.h"
 #include "log.h"
@@ -80,7 +81,9 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 
 int main(int argc, char** argv) {
   // Diagnostics only, before guest initialization or seccomp.
-  if (argc == 3 && !strcmp(argv[1], "--duo-runtime-check")) {
+  if (argc == 3 && (!strcmp(argv[1], "--duo-runtime-check") ||
+                    !strcmp(argv[1], "--duo-image-check"))) {
+    const bool images = !strcmp(argv[1], "--duo-image-check");
     log_init();
     path::set_root(argv[2]);
     vm::reserve_all();
@@ -95,6 +98,22 @@ int main(int argc, char** argv) {
            (unsigned long long)cache.dyld_entry,
            (unsigned long long)(cache.base+cache.dynamic_offset),
            (unsigned long long)cache.dynamic_size);
+    fflush(stdout);
+    if (images) {
+      loader::Image launchd{}, dyld{};
+      if (!duo_macho::map_image("/sbin/launchd", 2, launchd)) {
+        fprintf(stderr, "Duo image check: launchd mapping failed\n");
+        return 1;
+      }
+      printf("Duo launchd mapped: mh=%#llx\n", (unsigned long long)launchd.mh);
+      fflush(stdout);
+      if (!duo_macho::map_image("/usr/lib/dyld", 7, dyld)) {
+        fprintf(stderr, "Duo image check: dyld mapping failed\n");
+        return 1;
+      }
+      printf("Duo standalone dyld mapped: mh=%#llx entry=%#llx; execution NOT RUN\n",
+             (unsigned long long)dyld.mh, (unsigned long long)dyld.entry);
+    }
     return 0;
   }
   if (argc == 2 && !strcmp(argv[1], "--duo-pac-lifecycle-check")) {
