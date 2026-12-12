@@ -9,7 +9,8 @@
 namespace idroid::duo_macho {
 constexpr uint64_t page = 0x4000, limit = 256ull << 20;
 struct Segment { uint64_t addr, size, offset, bytes; uint32_t prot; };
-struct Plan { std::vector<Segment> segments; uint64_t mh=0, entry=0, low=0, high=0; };
+struct Code { uint64_t addr, size; };
+struct Plan { std::vector<Segment> segments; std::vector<Code> code; uint64_t mh=0, entry=0, low=0, high=0; };
 inline uint64_t rd(const uint8_t* p, unsigned n) {
   uint64_t v=0;
   for (unsigned i=0;i<n;++i) v |= uint64_t(p[i]) << (8*i);
@@ -44,6 +45,19 @@ inline bool parse(const uint8_t* h, size_t n, uint64_t length, uint32_t type, Pl
           has_header=true; p.mh=s.addr;
         }
         p.segments.push_back(s);
+        if (s.prot&4) {
+          const uint64_t sections=rd(c+64,4);
+          for (uint64_t j=0;j<sections;++j) {
+            const auto* sec=c+72+j*80;
+            const uint64_t flags=rd(sec+64,4);
+            if (!(flags&0x80000400u)) continue; // pure/some instructions
+            const uint64_t a=rd(sec+32,8), z=rd(sec+40,8), file=rd(sec+48,4);
+            if (!z) continue;
+            if ((flags&0xff)!=0 || a%4 || z%4 || a<s.addr || a-s.addr>s.bytes ||
+                z>s.bytes-(a-s.addr) || file!=s.offset+(a-s.addr)) return false;
+            p.code.push_back({a,z});
+          }
+        }
       } else if (s.bytes) return false;
     } else if (cmd==5 && type==7) {
       if (len<288 || rd(c+8,4)!=6 || rd(c+12,4)!=68 || has_entry) return false;
@@ -61,6 +75,12 @@ inline bool parse(const uint8_t* h, size_t n, uint64_t length, uint32_t type, Pl
     if ((s.prot&4) && p.entry>=s.addr && p.entry-s.addr<s.bytes) executable=true;
   }
   if (type==7 && (p.low!=0 || p.entry%4 || !executable)) return false;
+  std::sort(p.code.begin(),p.code.end(),[](auto& a,auto& b){return a.addr<b.addr;});
+  uint64_t code_end=0;
+  for (const auto& c:p.code) {
+    if(c.addr<code_end) return false;
+    code_end=c.addr+c.size;
+  }
   out=std::move(p); return true;
 }
 }

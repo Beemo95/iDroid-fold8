@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "duo_macho.h"
+#include "duo_entry.h"
 #include "loader.h"
 #include "path.h"
 #include "trap.h"
@@ -25,7 +26,7 @@ bool read_all(int fd, void* data, size_t n, uint64_t off) {
 }
 }
 // Caller owns the reserved VM exclusively and must abandon it on failure.
-// Raw images only: no dyld fixups, TLS rewrites or guest execution here.
+// No dyld fixups or guest execution here. TLS reads are rewritten in code sections.
 bool map_image(const char* guest, uint32_t type, loader::Image& out) {
   char host[path::kMax];
   if(path::resolve(guest,true,host)) return false;
@@ -45,7 +46,7 @@ bool map_image(const char* guest, uint32_t type, loader::Image& out) {
   uint64_t slide=0;
   if(type==7) {
     const uint64_t span=plan.high-plan.low;
-    for(uint64_t a=0x104000000ull;a<=0x170000000ull-span;a+=page) {
+    for(uint64_t a=0x104000000ull;a<=duo_entry::kStackLo-vm::kPage-span;a+=page) {
       if(vm::is_free(a,span)) {slide=a;break;}
     }
     if(!slide) return false;
@@ -58,6 +59,11 @@ bool map_image(const char* guest, uint32_t type, loader::Image& out) {
     auto* dst=reinterpret_cast<uint8_t*>(s.addr+slide);
     if(mprotect(dst,s.size,PROT_READ|PROT_WRITE)) return false;
     if(s.bytes && !read_all(file.fd,dst,s.bytes,s.offset)) return false;
+    if (s.prot&4) {
+      for (const auto& c:plan.code)
+        if (c.addr>=s.addr && c.addr-s.addr<s.size)
+          duo_entry::rewrite_tls(dst+(c.addr-s.addr),c.size);
+    }
     int prot=0;
     if(s.prot&1) prot|=PROT_READ;
     if(s.prot&2) prot|=PROT_WRITE;

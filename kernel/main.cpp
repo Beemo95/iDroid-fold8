@@ -22,6 +22,7 @@
 #include "duo_loader.h"
 #include "duo_runtime.h"
 #include "duo_macho.h"
+#include "duo_entry.h"
 #include "duo_pac.h"
 #include "duo_pac_policy.h"
 #include "log.h"
@@ -82,8 +83,10 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 int main(int argc, char** argv) {
   // Diagnostics only, before guest initialization or seccomp.
   if (argc == 3 && (!strcmp(argv[1], "--duo-runtime-check") ||
-                    !strcmp(argv[1], "--duo-image-check"))) {
-    const bool images = !strcmp(argv[1], "--duo-image-check");
+                    !strcmp(argv[1], "--duo-image-check") ||
+                    !strcmp(argv[1], "--duo-entry-check"))) {
+    const bool entry = !strcmp(argv[1], "--duo-entry-check");
+    const bool images = entry || !strcmp(argv[1], "--duo-image-check");
     log_init();
     path::set_root(argv[2]);
     vm::reserve_all();
@@ -113,6 +116,16 @@ int main(int argc, char** argv) {
       }
       printf("Duo standalone dyld mapped: mh=%#llx entry=%#llx; execution NOT RUN\n",
              (unsigned long long)dyld.mh, (unsigned long long)dyld.entry);
+      if (entry) {
+        uint64_t sp = 0;
+        // Diagnostic only: no Mach thread port has been allocated.
+        if (!duo_entry::prepare_stack(launchd, cache, "/sbin/launchd", 0, sp)) {
+          fprintf(stderr, "Duo entry check: stack preparation failed\n");
+          return 1;
+        }
+        printf("Duo entry prepared: pc=%#llx sp=%#llx; thread port not allocated, execution NOT RUN\n",
+               (unsigned long long)dyld.entry, (unsigned long long)sp);
+      }
     }
     return 0;
   }
