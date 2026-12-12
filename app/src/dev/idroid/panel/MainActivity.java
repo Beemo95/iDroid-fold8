@@ -34,6 +34,7 @@ public final class MainActivity extends Activity {
     private float sentVolume = -1;   // what the phone last told iOS
     private volatile long guestAt;   // when iOS's last came
     private PanelView panel;
+    private FoldController foldDisplay;
     private HomeReady homeReady;
     private boolean watch;
     private Thread bootWatch;  // the boot's end, if this app process started it (watchBoot)
@@ -76,6 +77,7 @@ public final class MainActivity extends Activity {
         link = new PanelLink(panel, this);
         panel.setLink(link);
         watch = Device.current(this) == Device.WATCH;
+        if (!watch) foldDisplay = new FoldController(this, panel::hostDisplayChanged);
         // The watch's system has no daemon of ours to say its face is up (PanelView waits instead).
         if (!watch) homeReady = new HomeReady(this, panel);
         if (watch) setContentView(withWatchCase(panel)); else setContentView(panel);
@@ -302,8 +304,17 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (foldDisplay != null) foldDisplay.refresh();
+        if (panel != null && !watch) panel.hostDisplayChanged();
+        applyImmersiveMode();
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
+        if (foldDisplay != null) foldDisplay.start();
         final android.content.Context app = getApplicationContext();
         final PanelLink startLink = link;
         final AudioLink startSound = new AudioLink();
@@ -434,6 +445,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (foldDisplay != null) foldDisplay.stop();
+        if (panel != null && !watch) panel.cancelHostTouches();
         if (camera != null) { camera.close(); camera = null; }
         if (haptics != null) { haptics.close(); haptics = null; }
         volumeHandler.removeCallbacks(volumePoll);

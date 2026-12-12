@@ -8,13 +8,18 @@ In launcher Settings, select **Experimental display resolution** while using the
 
 Do not install over an existing official APK without checking signatures. A different signing key requires an independent installation/backup plan. No Apple firmware is included.
 
+## Host folding continuity
+
+The active display listener detects changes in physical display mode without a device-name or pixel-size whitelist. The main activity handles density and screen-layout configuration changes without recreation; surface resize or replacement cancels outstanding normal and synthetic Back touches before remapping the existing guest frame. This keeps the host presentation independent of the guest's boot resolution. It does not implement guest display reflow or a second virtual framebuffer.
+
 ## Test
 
 Host-side pure Java test:
 ```sh
 out=$(mktemp -d)
-javac -d "$out" app/src/dev/idroid/panel/PanelGeometry.java scripts/tests/PanelGeometryTest.java
+javac -d "$out" app/src/dev/idroid/panel/{PanelGeometry,FoldDisplayState}.java scripts/tests/{PanelGeometryTest,FoldDisplayStateTest}.java
 java -cp "$out" dev.idroid.panel.PanelGeometryTest
+java -cp "$out" dev.idroid.panel.FoldDisplayStateTest
 rm -r "$out"
 ```
 

@@ -47,6 +47,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     /** The panel's shape until the first frame says otherwise (iPhone14,7). */
     private volatile int requestedHz;
     private final float defaultAspect;
+    // Surface callbacks are on the main thread. Keep the old touch transform until
+    // its contacts have been cancelled; a fold can recreate or resize the surface.
+    private int hostWidth, hostHeight;
     /**
      * A watch: its panel is small, as a watch's is, with round corners, in a case (WatchCase).
      * It is drawn a whole number of times its own pixels, the most that leaves WATCH_FILL of
@@ -253,12 +256,31 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (!watch && hostWidth > 0 && (hostWidth != width || hostHeight != height)) cancelHostTouches();
+        hostWidth = width;
+        hostHeight = height;
+        if (width <= 0 || height <= 0) return;
         layoutScreen(width, height);
         draw();
+        refreshGestureExclusion();
     }
+
+    /** Refresh the host presentation, not the guest's framebuffer or boot. */
+    void hostDisplayChanged() {
+        cancelHostTouches();
+        post(() -> {
+            if (getWidth() <= 0 || getHeight() <= 0) return;
+            layoutScreen(getWidth(), getHeight());
+            draw();
+            refreshGestureExclusion();
+        });
+    }
+
+    void cancelHostTouches() { cancelTouches(); }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
+        if (!watch) cancelHostTouches();
         DisplayLink.surface(this, null);
         synchronized (lock) {
             surfaceReady = false;
@@ -344,13 +366,25 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** Every touch iOS has of this view ends, cancelled where it last was; the side button held by one, too. */
     private void cancelTouches() {
-        if (link == null) return;
-        long now = SystemClock.uptimeMillis() * 1000000L;  // the clock of a touch's own time
+        // Invalidate delayed Back animation callbacks even if the same slot is reused.
+        ++backGeneration;
+        if (link == null) {
+            java.util.Arrays.fill(pointerOfFinger, -1);
+            backFinger = -1;
+            backEnding = false;
+            waking = false;
+            return;
+        }
+        long now = SystemClock.uptimeMillis() * 1000000L;
         for (int f = 0; f < MAX_FINGERS; f++) {
-            if (pointerOfFinger[f] < 0) continue;  // free, or the back gesture's own
-            link.touch(now, f, PanelLink.CANCEL, fingerX[f], fingerY[f]);
+            if (pointerOfFinger[f] == SYNTHETIC && f == backFinger)
+                link.touch(0, f, PanelLink.CANCEL, backX, backY);
+            else if (pointerOfFinger[f] >= 0)
+                link.touch(now, f, PanelLink.CANCEL, fingerX[f], fingerY[f]);
             pointerOfFinger[f] = -1;
         }
+        backFinger = -1;
+        backEnding = false;
         if (waking) {
             waking = false;
             refreshGestureExclusion();
@@ -734,6 +768,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private static final long BACK_END_STEP_MS = 12;
     private int backFinger = -1;       // main thread: the slot of the swipe under way
     private boolean backEnding;        // main thread: it is moving to its end
+    private int backGeneration;        // invalidates callbacks from a cancelled gesture
     private float backX, backY;        // where it is on the panel, 0..1
 
     /**
@@ -746,6 +781,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         int f = fingerOf(SYNTHETIC, true);
         if (f < 0) return true;  // every finger down
         backFinger = f;
+        ++backGeneration;
         backEnding = false;
         backX = 0f;
         backY = panelY(touchY);
@@ -774,12 +810,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     void backEnd(boolean commit) {
         if (!backHeld() || backEnding) return;
         backEnding = true;
-        final int f = backFinger;
+        final int f = backFinger, generation = backGeneration;
         final float from = backX, to = commit ? Math.max(backX, BACK_COMMIT_X) : 0f;
         for (int s = 1; s <= BACK_END_STEPS; ++s) {
             final int step = s;
             postDelayed(() -> {
-                if (backFinger != f || !backHeld()) return;
+                if (backGeneration != generation || backFinger != f || !backHeld()) return;
                 backX = from + (to - from) * step / BACK_END_STEPS;
                 link.touch(0, f, PanelLink.MOVE, backX, backY);
                 if (step == BACK_END_STEPS) {
