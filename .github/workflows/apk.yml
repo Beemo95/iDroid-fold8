@@ -153,9 +153,17 @@ jobs:
 
       - name: APK
         run: |
+          set -o pipefail
+          # Forks may have no release tags; use an explicit development version.
+          if [[ "$GITHUB_REF" == refs/heads/fold8/dev ]]; then
+            export VERSION_NAME="0.0-fold8-$(git rev-parse --short HEAD)"
+          fi
           scripts/build-apk.sh | tee build/apk.log
-          # Every part is in it: build-apk.sh only warns about a missing one.
-          if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
+          # Missing components remain fatal; version fallback warnings are not components.
+          if grep -E '^build-apk.sh: no (build/|Go:)' build/apk.log; then exit 1; fi
+          test -s build/apk/idroid.apk
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify --verbose build/apk/idroid.apk
           NAME=iDroid-${GITHUB_REF_NAME//\//-}
           [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
