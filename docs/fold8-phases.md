@@ -9,7 +9,7 @@ Goal: a real V68AP iPhone19,4 guest on Galaxy Z Fold8, without root, with hardwa
 | 02 | Raw firmware staging | Actual pinned IPSW, identity, x1 cache and original words verified | Initial code, actual firmware untested |
 | 03A | ISA hardware diagnosis | Native scalar CPA and PAuth_LR probe results on Fold8 | Probe source added |
 | 03B | ISA compatibility | Unsupported instructions handled with verified semantics, including authentication failure; guest-mode PAC configuration accounted for | Partial scalar fallback; PAC pending |
-| 04A | Read-only x1 cache and image analysis | Selected family, mappings, slide tables and image bounds validated on real cache | Pending |
+| 04A | Read-only x1 cache and image analysis | Selected family, mappings, slide tables and image bounds validated on real cache | Partial: cache catalog/mapping/v5 chain parser; real input and image ownership pending |
 | 04B | x1 loader | Correct mappings and relocations, no legacy offsets; isolated guest executable starts | Pending |
 | 05A | Device identity and IOKit | Separate V68AP root/data; correct sysctl and registry; launchd runs | Pending |
 | 05B | CPU-rendered guest | backboardd and SpringBoard render and accept input | Pending |
@@ -33,3 +33,7 @@ The executable probes ADDPT, SUBPT, MADDPT, MSUBPT and valid/wrong-PC-modifier P
 Reference: Arm DDI0487 RETAASPPC/RETABSPPC, DDI0602 PACIASPPC/PACIBSPPC; compare the reference fork's tools/v68-probe/return.S and pac-lr-darwin.c. The reference software PAC format does not authenticate native signatures. Do not mix those formats or simply skip authentication.
 
 Local build checks for this change: host C compilation with warnings as errors, AArch64 assembly compilation and ELF symbols, shell syntax. Full Android NDK link and real device execution remain untested.
+
+## Phase 04A — raw cache layout
+
+`fwprep duo-inspect CACHE_DIR` runs the pinned UUID, catalog, per-subcache UUID/VM offset, mapping bounds, v5 page-chain and original instruction word checks without re-extracting the IPSW. Staging now calls the same inspector. The parser uses bounded reads and does not rewrite or map the guest. It is based on Apple's [dyld_cache_format.h](https://github.com/apple-oss-distributions/dyld/blob/main/include/mach-o/dyld_cache_format.h) and the existing v5 decoder. Synthetic tests cover correct layout, unchanged input, wrong UUID, out-of-page chain, missing/unlisted subcache. Actual 24B91034 cache, image text ownership and entire fwprep build are not yet validated. This does not enable the V68AP loader or apply relocations.

@@ -36,7 +36,11 @@ func inspectDuoCache(dir string) error {
 	if !bytes.HasPrefix(hdr[:16], []byte("dyld_v1")) || hex.EncodeToString(hdr[0x58:0x68]) != duoCacheUUID {
 		return fmt.Errorf("Duo cache header/UUID does not match %s", duoBuild)
 	}
-	return inspectDuoWords(dir, duoSites)
+	report, err := inspectDuoLayout(dir)
+	if err != nil { return err }
+	if err := inspectDuoWords(dir, duoSites); err != nil { return err }
+	fmt.Printf("Duo raw cache: %d files, %d mappings, %d slide-v5 mappings, %d slide pages\n", report.Files, report.Mappings, report.SlideMappings, report.Pages)
+	return nil
 }
 
 func inspectDuoWords(dir string, sites []duoWordSite) error {
