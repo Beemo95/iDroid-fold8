@@ -142,7 +142,12 @@ func duoMappings(r io.ReaderAt, length uint64, h []byte) ([]duoMapping, duoLayou
 }
 
 func inspectDuoLayout(dir string) (duoLayout, error) {
+	return inspectDuoLayoutIndex(dir, nil)
+}
+
+func inspectDuoLayoutIndex(dir string, index *[]duoFileMapping) (duoLayout, error) {
 	var report duoLayout
+	var fileMaps []duoFileMapping
 	// Open only regular files and only the selected cache family.
 	open := func(name string) (*os.File, uint64, error) {
 		path := filepath.Join(dir, name)
@@ -171,6 +176,7 @@ func inspectDuoLayout(dir string) (duoLayout, error) {
 	}
 	report = stats
 	report.Files = 1
+	for _, m := range maps { fileMaps = append(fileMaps, duoFileMapping{duoCacheBase,m}) }
 	base := maps[0].addr
 	for _, m := range maps {
 		if m.addr < base {
@@ -223,6 +229,7 @@ func inspectDuoLayout(dir string) (duoLayout, error) {
 				return fmt.Errorf("subcache VM offset mismatch")
 			}
 			maps = append(maps, mm...)
+			for _, m := range mm { fileMaps = append(fileMaps, duoFileMapping{name,m}) }
 			report.Files++
 			report.Mappings += s.Mappings
 			report.SlideMappings += s.SlideMappings
@@ -248,6 +255,10 @@ func inspectDuoLayout(dir string) (duoLayout, error) {
 		if maps[i-1].addr+maps[i-1].size > maps[i].addr {
 			return report, fmt.Errorf("overlapping VM mappings")
 		}
+	}
+	if index != nil {
+		sort.Slice(fileMaps, func(i,j int) bool { return fileMaps[i].addr < fileMaps[j].addr })
+		*index = fileMaps
 	}
 	return report, nil
 }
