@@ -30,33 +30,33 @@ bool software_lr_check() {
     const auto ret=b?0x5520005fu:0x5500005fu;
     const auto regauth=b?0xdac1943eu:0xdac1903eu;
     const auto regret=b?0xd65f0fe1u:0xd65f0be1u;
-    ok &= run(sign)==Result::done;
+    ok &= run(sign)==duo_pauth_lr::Result::done;
     const auto signed_lr=r[30];
-    pc=site+8; ok &= run(auth)==Result::done && r[30]==target;
-    r[30]=signed_lr; pc=site+8; ok &= run(ret)==Result::done && pc==target;
+    pc=site+8; ok &= run(auth)==duo_pauth_lr::Result::done && r[30]==target;
+    r[30]=signed_lr; pc=site+8; ok &= run(ret)==duo_pauth_lr::Result::done && pc==target;
     r[1]=site; r[30]=signed_lr; pc=site+8;
-    ok &= run(regauth)==Result::done && r[30]==target;
-    r[30]=signed_lr; pc=site+8; ok &= run(regret)==Result::done && pc==target;
+    ok &= run(regauth)==duo_pauth_lr::Result::done && r[30]==target;
+    r[30]=signed_lr; pc=site+8; ok &= run(regret)==duo_pauth_lr::Result::done && pc==target;
     // Finite PAC fields can collide. Require observed rejection of changed
     // second modifiers, and ensure rejection never changes registers or PC.
     unsigned rejected=0;
     for(unsigned i=1;i<=64;++i) {
       r[30]=signed_lr; r[1]=site+4*i; pc=site+8;
-      if(run(regauth)==Result::rejected) {
+      if(run(regauth)==duo_pauth_lr::Result::rejected) {
         ++rejected; ok &= r[30]==signed_lr && pc==site+8;
       }
     }
     ok &= rejected>0;
     // PACM (rewritten hint), then the legacy signing hint using both operands.
     pc=site-4; state=false; r[30]=target;
-    ok &= run(udf_base)==Result::done && state && pc==site;
-    ok &= run(udf_base+(b?2:1))==Result::done && r[30]==signed_lr;
+    ok &= run(udf_base)==duo_pauth_lr::Result::done && state && pc==site;
+    ok &= run(udf_base+(b?2:1))==duo_pauth_lr::Result::done && r[30]==signed_lr;
     pc=site+8; r[16]=site;
-    ok &= run(udf_base+(b?10:9))==Result::done && pc==target;
+    ok &= run(udf_base+(b?10:9))==duo_pauth_lr::Result::done && pc==target;
     // Explicit register-pair form operates on X17, not the LR.
     pc=site; r[17]=target; r[16]=sp; r[15]=site;
-    ok &= run(b?0xdac18ffeu:0xdac18bfeu)==Result::done;
-    ok &= run(b?0xdac1bffeu:0xdac1bbfeu)==Result::done && r[17]==target;
+    ok &= run(b?0xdac18ffeu:0xdac18bfeu)==duo_pauth_lr::Result::done;
+    ok &= run(b?0xdac1bffeu:0xdac1bbfeu)==duo_pauth_lr::Result::done && r[17]==target;
     fprintf(stderr,"Duo software LR key %c: wrong-modifier rejects=%u/64\n",b?'B':'A',rejected);
   }
   return ok;
