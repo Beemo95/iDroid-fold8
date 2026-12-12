@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "duo_cpa.h"
+#include "duo_cssc.h"
 #include "identity.h"
 #include "log.h"
 #include "vm.h"
@@ -251,6 +252,10 @@ bool emulate(ucontext_t* uc) {
     return true;
   }
   if (g_duo_cpa && duo_cpa::emulate(insn, m.regs, m.sp, vm::kGuestHi)) {
+    m.pc += 4;
+    return true;
+  }
+  if (g_duo_cpa && duo_cssc::emulate(insn,m.regs)) {
     m.pc += 4;
     return true;
   }

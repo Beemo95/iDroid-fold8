@@ -1091,6 +1091,14 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
           }
         }
       }
+      if (duo_pac_policy::native_guest()) {
+        uint32_t word=0;
+        if (read_guest(pc,&word,sizeof word))
+          logf("ikernel: unhandled Duo SIGILL pc=%#llx word=%#010x",
+               (unsigned long long)pc,word);
+        else logf("ikernel: unhandled Duo SIGILL pc=%#llx instruction unreadable",
+                  (unsigned long long)pc);
+      }
       crash_report(sig, si, uc, "illegal instruction");
       break;
     case SIGTRAP:
