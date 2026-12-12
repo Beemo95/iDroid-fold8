@@ -175,4 +175,8 @@
     <string name="fold8_panel_native">当前 Android 屏幕（%1$s）</string>
     <string name="fold8_panel_restart">重启 iOS 以应用分辨率。请先保存工作。折叠目前不会重启 iOS，也不会动态更改客体分辨率。</string>
     <string name="fold8_panel_unavailable">无法应用显示设置。</string>
+    <string name="fold8_diagnostics_title">Duo 诊断与日志</string>
+    <string name="fold8_diagnostics_detail">运行 CPU 和 PAC 检查后分享 ZIP</string>
+    <string name="fold8_diagnostics_warning">仅运行本地 CPU 检查，不安装或启动固件。ZIP 还包含现有设备、启动、GPU 和崩溃日志，可能包含个人路径或应用信息。分享前请检查。</string>
+    <string name="fold8_diagnostics_open">打开设置和诊断日志</string>
 </resources>

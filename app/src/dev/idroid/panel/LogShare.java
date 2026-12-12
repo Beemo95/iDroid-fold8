@@ -39,6 +39,10 @@ final class LogShare {
 
     /** Writes the archive (on a thread of the caller's: it reads megabytes) and returns it. */
     static File collect(Context c) throws IOException {
+        return collect(c, null);
+    }
+
+    static synchronized File collect(Context c, String duoReport) throws IOException {
         File dir = LogProvider.dir(c);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no " + dir);
         File[] old = dir.listFiles();
@@ -49,6 +53,7 @@ final class LogShare {
         File home = Kernel.home(c);
         try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c) + "\n" + listing(home));
+            if (duoReport != null) text(out, "fold8-diagnostics.txt", duoReport);
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
             for (String name : SETTINGS) tail(out, name, new File(home, name), LOG_TAIL);
             logcat(out);

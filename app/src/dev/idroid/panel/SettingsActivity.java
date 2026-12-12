@@ -163,7 +163,16 @@ public final class SettingsActivity extends Activity {
         }
         g = group(null);
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
-        logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
+        logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs(false));
+        row(g, getString(R.string.fold8_diagnostics_title), getString(R.string.fold8_diagnostics_detail), v -> {
+            if (collecting) return;
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle(R.string.fold8_diagnostics_title)
+                    .setMessage(R.string.fold8_diagnostics_warning)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> shareLogs(true))
+                    .show();
+        });
         if (collecting) logsDetail.setText(R.string.logs_collecting);
         g = group(null);
         row(g, getString(R.string.settings_about), null, v -> go(Page.ABOUT));
@@ -353,7 +362,7 @@ public final class SettingsActivity extends Activity {
     }
 
     /** The logs in an archive (LogShare), made on a thread of its own, then the share sheet. */
-    private void shareLogs() {
+    private void shareLogs(boolean diagnostics) {
         if (collecting) return;
         collecting = true;
         if (logsDetail != null) {
@@ -365,7 +374,8 @@ public final class SettingsActivity extends Activity {
             java.io.File zip = null;
             String error = null;
             try {
-                zip = LogShare.collect(app);
+                String report = diagnostics ? FoldDiagnostics.collect(app) : null;
+                zip = LogShare.collect(app, report);
             } catch (IOException | RuntimeException e) {
                 error = String.valueOf(e.getMessage());
             }

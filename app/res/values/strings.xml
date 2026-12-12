@@ -178,4 +178,8 @@
     <string name="fold8_panel_native">Active Android display (%1$s)</string>
     <string name="fold8_panel_restart">Restart iOS to apply the selected resolution. Save your work first. Folding does not restart or dynamically resize the iOS guest yet.</string>
     <string name="fold8_panel_unavailable">Could not apply the display setting.</string>
+    <string name="fold8_diagnostics_title">Duo diagnostics and logs</string>
+    <string name="fold8_diagnostics_detail">Run CPU and PAC checks, then share a ZIP</string>
+    <string name="fold8_diagnostics_warning">Runs local CPU checks without installing or booting firmware. The ZIP also contains existing device, boot, GPU and crash logs, which may include personal paths or app details. Review before sharing.</string>
+    <string name="fold8_diagnostics_open">Open settings and diagnostic logs</string>
 </resources>

@@ -159,6 +159,8 @@ public final class SetupActivity extends Activity {
             case FIRMWARE: firmware(); break;
             case FIRST_BOOT: firstBoot(); break;
         }
+        button(body, getString(R.string.fold8_diagnostics_open), v ->
+                startActivity(new Intent(this, SettingsActivity.class)));
         next.setAlpha(next.isEnabled() ? 1 : 0.4f);
     }
 
