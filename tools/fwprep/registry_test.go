@@ -282,3 +282,35 @@ func TestMotionServicesAreThePhonesAlone(t *testing.T) {
 		t.Errorf("watch: %d motion services, want none", n)
 	}
 }
+
+func TestFramebufferServicesByDevice(t *testing.T) {
+	for _, model := range []string{duoDevice, "iPhone14,7", "Watch7,1"} {
+		dt := &dtNode{
+			props: []dtProp{{name: "model", value: []byte(model + "\x00")}},
+		}
+		for _, name := range []string{"disp0", "dispsec"} {
+			dt.children = append(dt.children, &dtNode{props: []dtProp{{name: "name", value: []byte(name + "\x00")}}})
+		}
+		got := map[string]uint64{}
+		var visit func(*regNode)
+		visit = func(n *regNode) {
+			if n.class == "IOMobileFramebufferShim" {
+				if _, exists := got[n.name]; exists {
+					t.Fatalf("%s: duplicate framebuffer %s", model, n.name)
+				}
+				got[n.name] = n.id
+			}
+			for _, child := range n.children {
+				visit(child)
+			}
+		}
+		visit(buildRegistry(dt, false))
+		want := 1
+		if model == duoDevice {
+			want = 2
+		}
+		if len(got) != want || got["disp0"] == 0 || (want == 2 && (got["dispsec"] == 0 || got["disp0"] == got["dispsec"])) {
+			t.Fatalf("%s: framebuffer services %v", model, got)
+		}
+	}
+}

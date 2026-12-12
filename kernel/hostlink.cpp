@@ -4,6 +4,7 @@
 #include "hostlink.h"
 #include "duo_scanout.h"
 #include "duo_host_display.h"
+#include "duo_display_route.h"
 #include "identity.h"
 
 #include <arpa/inet.h>
@@ -54,11 +55,11 @@ constexpr uint32_t kDeviceMotionMagic = 0x4d444449;  // 'IDDM'
 
 pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
-uint32_t g_changes = 0;  // changed() calls (under g_lock)
-uint32_t g_host_changes = 0;  // those of pictures the GPU's host shows itself (under g_lock)
-std::atomic<bool (*)(Picture*)> g_scanout_lock{nullptr};
-std::atomic<void (*)()> g_scanout_unlock{nullptr};
-bool g_power = true;
+uint32_t g_changes[2] = {};  // changed() calls per panel (under g_lock)
+uint32_t g_host_changes[2] = {};
+std::atomic<bool (*)(Picture*)> g_scanout_lock[2]{};
+std::atomic<void (*)()> g_scanout_unlock[2]{};
+bool g_power[2] = {true, false};
 uint32_t g_sensor_us[kSensors + 1] = {};  // by Sensor: how often iOS wants its samples, 0 none (under g_lock)
 // A client of the panel link: the app that shows the panel, a tool beside it (tools/panel.py).
 struct PanelClient {
@@ -66,6 +67,7 @@ struct PanelClient {
   bool gone = false;  // its connection ended (under g_lock)
   bool host_shown = true;  // it takes the pictures the GPU's host shows itself too (under g_lock)
   duo_host_display::State display{}; // this connection only; under g_lock
+  duo_display_route::Route route{};
 };
 std::atomic<InputSink> g_sink{nullptr};
 std::atomic<bool> g_started{false};
@@ -114,6 +116,8 @@ void* touch_main(void* arg) {
     Input in{};
     in.source = fd;
     if (magic == kTouchMagic) {
+      // Native secondary digitizer routing is not implemented yet. Allow cancels.
+      if (client->route.panel == duo_display_route::kInner && w[1] != 3) continue;
       in.kind = Input::kTouch;
       in.a = w[0];
       in.b = w[1];
@@ -152,9 +156,19 @@ void* touch_main(void* arg) {
         pthread_mutex_lock(&g_lock);
         const bool changed = !client->display.same(next);
         client->display = next;
+        const unsigned previous = client->route.panel;
+        const bool routed = client->route.sample(next.candidate);
+        if (routed) pthread_cond_broadcast(&g_cond);
+        const unsigned selected = client->route.panel;
         pthread_mutex_unlock(&g_lock);
+        if (previous != selected) {
+          Input ended{};
+          ended.kind = Input::kDisconnected;
+          ended.source = fd;
+          if (InputSink sink = g_sink.load()) sink(ended);
+        }
         if (changed)
-          logf("Duo host display: id=%u mode=%ux%u candidate=%u (host only)", next.display_id,
+          logf("Duo host display: id=%u mode=%ux%u candidate=%u (scanout selection only)", next.display_id,
                next.short_side, next.long_side, static_cast<unsigned>(next.candidate));
       }
       continue; // never inject an unverified guest hinge or display event
@@ -186,9 +200,9 @@ uint64_t now_ms() {
 }
 
 // Reads the picture into `out` as RGBA. Returns a hash of it, or 0 if there is none.
-uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
-  auto lock = g_scanout_lock.load();
-  auto unlock = g_scanout_unlock.load();
+uint64_t scan(unsigned panel, std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
+  auto lock = g_scanout_lock[panel].load();
+  auto unlock = g_scanout_unlock[panel].load();
   Picture p;
   if (!lock || !unlock || !lock(&p)) return 0;
   out->resize(static_cast<size_t>(p.width) * p.height * 4);
@@ -261,8 +275,9 @@ void* serve_client(void* arg) {
   int one = 1;
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
   pthread_mutex_lock(&g_lock);
-  uint32_t seen = g_changes - 1;  // the picture as it is counts as a change
-  uint32_t seen_host = g_host_changes;
+  uint32_t seen = g_changes[0] - 1;
+  uint32_t seen_host = g_host_changes[0];
+  uint64_t seen_route = 0;
   pthread_mutex_unlock(&g_lock);
   pthread_t reader;
   create_host_thread(&reader, nullptr, touch_main, &client);
@@ -278,16 +293,29 @@ void* serve_client(void* arg) {
   while (true) {
     uint32_t hdr[4] = {};
     pthread_mutex_lock(&g_lock);
-    while (!client.gone && g_changes == seen && sent_power == g_power && !sensor_changed())
+    while (!client.gone && client.route.revision == seen_route &&
+           g_changes[client.route.panel] == seen &&
+           sent_power == g_power[client.route.panel] && !sensor_changed())
       pthread_cond_wait(&g_cond, &g_lock);
     bool gone = client.gone;
-    bool power_changed = !gone && sent_power != g_power;
+    const unsigned panel = client.route.panel;
+    const bool tagged = client.route.tagged;
+    if (seen_route != client.route.revision) {
+      seen_route = client.route.revision;
+      seen = g_changes[panel] - 1;
+      seen_host = g_host_changes[panel];
+      sent_power = -1;
+      sent_hash = 0;
+    }
+    bool power_changed = !gone && sent_power != g_power[panel];
     const int sensor = gone || power_changed ? 0 : sensor_changed();
     if (power_changed) {
-      sent_power = g_power;
-      hdr[0] = kPowerMagic;
-      hdr[1] = g_power;
+      sent_power = g_power[panel];
+      sent_hash = 0;
+      hdr[0] = tagged ? duo_display_route::kPowerMagic : kPowerMagic;
+      hdr[1] = g_power[panel];
       hdr[2] = static_cast<uint32_t>(g_refresh_hz);
+      hdr[3] = panel;
     } else if (sensor) {
       sent_sensor_us[sensor] = g_sensor_us[sensor];
       hdr[0] = kSensorRateMagic;
@@ -306,20 +334,28 @@ void* serve_client(void* arg) {
     pthread_mutex_lock(&g_lock);
     // Nothing to read for a client that takes none of the host's pictures, where every change
     // since was one of those.
-    const bool skip = !client.host_shown && g_changes - seen == g_host_changes - seen_host;
-    seen = g_changes;  // changes from here on are another picture
-    seen_host = g_host_changes;
+    if (seen_route != client.route.revision) {
+      pthread_mutex_unlock(&g_lock);
+      continue;
+    }
+    const bool skip = (tagged && !g_power[panel]) ||
+        (!client.host_shown && g_changes[panel] - seen == g_host_changes[panel] - seen_host);
+    seen = g_changes[panel];
+    seen_host = g_host_changes[panel];
     pthread_mutex_unlock(&g_lock);
     if (skip) continue;
     scanned_at = now_ms();
     uint32_t w = 0, h = 0;
-    uint64_t hash = scan(&out, &w, &h);
-    if (!hash || hash == sent_hash) continue;  // nothing to show, or the same picture again
+    uint64_t hash = scan(panel, &out, &w, &h);
+    pthread_mutex_lock(&g_lock);
+    const bool still_selected = seen_route == client.route.revision && (!tagged || g_power[panel]);
+    pthread_mutex_unlock(&g_lock);
+    if (!still_selected || !hash || hash == sent_hash) continue;  // nothing to show, or the same picture again
     sent_hash = hash;
-    hdr[0] = kFrameMagic;
+    hdr[0] = tagged ? duo_display_route::kFrameMagic : kFrameMagic;
     hdr[1] = w;
     hdr[2] = h;
-    hdr[3] = seen;
+    hdr[3] = tagged ? panel : seen;
     if (!write_all(fd, hdr, sizeof hdr) || !write_all(fd, out.data(), out.size())) break;
   }
   shutdown(fd, SHUT_RDWR);
@@ -881,9 +917,11 @@ void battery_after_fork(bool child) {
 
 void set_input_sink(InputSink sink) { g_sink.store(sink); }
 
-void power(bool on) {
+void power(bool on, unsigned panel) {
+  if (panel >= 2) return;
   pthread_mutex_lock(&g_lock);
-  g_power = on;
+  g_power[panel] = on;
+  ++g_changes[panel];
   pthread_cond_broadcast(&g_cond);
   pthread_mutex_unlock(&g_lock);
 }
@@ -895,17 +933,18 @@ void sensor_interval(Sensor sensor, uint32_t us) {
   pthread_mutex_unlock(&g_lock);
 }
 
-void set_scanout(bool (*lock)(Picture*), void (*unlock)()) {
-  g_scanout_lock.store(lock);
-  g_scanout_unlock.store(unlock);
+void set_scanout(bool (*lock)(Picture*), void (*unlock)(), unsigned panel) {
+  if (panel >= 2) return;
+  g_scanout_unlock[panel].store(unlock);
+  g_scanout_lock[panel].store(lock);
 }
 
-void changed(bool shown_by_host) {
-  if (g_port <= 0) return;
+void changed(bool shown_by_host, unsigned panel) {
+  if (g_port <= 0 || panel >= 2) return;
   start();
   pthread_mutex_lock(&g_lock);
-  ++g_changes;
-  if (shown_by_host) ++g_host_changes;
+  ++g_changes[panel];
+  if (shown_by_host) ++g_host_changes[panel];
   pthread_cond_broadcast(&g_cond);
   pthread_mutex_unlock(&g_lock);
 }

@@ -20,6 +20,8 @@ final class PanelLink {
     /** The port a system serves the link on unless another program has it (Kernel.panelPort). */
     static final int PORT = 27042;
     private static final int FRAME = 0x42464449;  // 'IDFB'
+    private static final int DUO_FRAME = 0x32464449; // IDF2
+    private static final int DUO_POWER = 0x32504449; // IDP2
     static final int POWER = 0x57504449;  // 'IDPW': also the first thing a server sends
     private static final int TOUCH = 0x43544449;  // 'IDTC'
     private static final int KEY = 0x594B4449;    // 'IDKY'
@@ -38,8 +40,8 @@ final class PanelLink {
 
     interface Listener {
         /** A frame: width * height RGBA pixels in `pixels` (valid until the call returns). */
-        void onFrame(PanelLink source, int width, int height, ByteBuffer pixels);
-        void onPower(boolean on);
+        void onFrame(PanelLink source, int panel, int width, int height, ByteBuffer pixels);
+        void onPower(PanelLink source, int panel, boolean on);
         /** How often iOS draws at most, a second: what this screen should refresh at. */
         void onRefreshRate(int hz);
         void onConnection(PanelLink source, boolean connected);
@@ -195,18 +197,20 @@ final class PanelLink {
                 while (running) {
                     in.readFully(header);
                     ByteBuffer h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
-                    int magic = h.getInt(), a = h.getInt(), b = h.getInt();
-                    if (magic == POWER) {
+                    int magic = h.getInt(), a = h.getInt(), b = h.getInt(), tag = h.getInt();
+                    boolean duo = Device.current(context) == Device.DUO;
+                    if (magic == POWER || (duo && magic == DUO_POWER && (tag == 0 || tag == 1))) {
                         if (b > 0) listener.onRefreshRate(b);
-                        listener.onPower(a != 0);
+                        listener.onPower(this, magic == DUO_POWER ? tag : 0, a != 0);
                     } else if (magic == SENSOR_RATE) {
                         sensors.rate(a, b);
-                    } else if (magic == FRAME && a > 0 && b > 0 && a <= 8192 && b <= 8192) {
+                    } else if ((magic == FRAME || (duo && magic == DUO_FRAME && (tag == 0 || tag == 1)))
+                            && a > 0 && b > 0 && a <= 8192 && b <= 8192) {
                         int size = a * b * 4;
                         if (pixels == null || pixels.capacity() != size) pixels = ByteBuffer.allocate(size);
                         in.readFully(pixels.array(), 0, size);
                         pixels.rewind();
-                        listener.onFrame(this, a, b, pixels);
+                        listener.onFrame(this, magic == DUO_FRAME ? tag : 0, a, b, pixels);
                     } else {
                         throw new IOException("unexpected message " + Integer.toHexString(magic));
                     }

@@ -81,7 +81,10 @@ public final class MainActivity extends Activity {
             foldDisplay = new FoldController(this, panel, (snapshot, transition) -> {
                 // Cancel old-coordinate touches before reporting a new physical display.
                 if (transition) panel.hostDisplayChanged();
-                if (Device.current(this) == Device.DUO) link.hostDisplay(snapshot);
+                if (Device.current(this) == Device.DUO) {
+                    panel.selectDuoDisplay(snapshot.candidate);
+                    link.hostDisplay(snapshot);
+                }
             });
             panel.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
                 if (r - l != oldR - oldL || b - t != oldB - oldT) foldDisplay.refresh();

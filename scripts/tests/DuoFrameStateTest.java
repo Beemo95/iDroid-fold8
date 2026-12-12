@@ -20,6 +20,12 @@ public final class DuoFrameStateTest {
         require(!DuoFrameState.validSize(8193, 1, 8193 * 4));
         require(!DuoFrameState.validSize(Integer.MAX_VALUE, 2, 8));
         require(!DuoFrameState.validSize(0, 0, 0));
+        require(s.accepts(0) && s.touchAllowed());
+        require(s.select(2) && s.accepts(1) && !s.visible() && !s.touchAllowed());
+        require(!s.accepts(0) && s.frame() && s.visible() && !s.touchAllowed());
+        require(s.select(0) && !s.visible() && s.accepts(0));
+        require(!s.select(1) && s.accepts(0));
+        require(s.frame() && s.touchAllowed());
         System.out.println("DuoFrameStateTest PASS");
     }
 }

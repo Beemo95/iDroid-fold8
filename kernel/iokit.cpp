@@ -2,6 +2,7 @@
 
 #include "identity.h"
 #include "duo_scanout.h"
+#include "duo_display_route.h"
 #include "iokit.h"
 
 #include <sys/mman.h>
@@ -71,7 +72,7 @@ constexpr uint32_t kWrappedKeyMagic = 0x574b4449;  // 'IDKW': AppleKeyStore wrap
 #define kPanelWidth (identity::get().panel_width)
 #define kPanelHeight (identity::get().panel_height)
 #define kPanelPpi (identity::get().panel_ppi)
-bool g_panel_on = true;  // as iBoot leaves it, showing the logo
+bool g_panel_on[2] = {true, false};  // cover starts on; inner awaits guest power
 
 // ---- values (OSObject trees) ---------------------------------------------------------------
 
@@ -1018,7 +1019,7 @@ struct FrontBuffer {
   uint32_t id = 0;
   hostlink::Picture picture{};
 };
-FrontBuffer g_front;
+FrontBuffer g_front[2];
 // The surface a thread of the link reads: held for the read, so its pages stay.
 thread_local uint32_t t_front_read = 0;
 
@@ -1026,15 +1027,17 @@ thread_local uint32_t t_front_read = 0;
 // making the pixels current may wait for the GPU, whose work on the surface may wait for a
 // swap to be shown, and showing one takes the lock. (So a swap may come meanwhile, and what
 // is read is then a later picture of that surface: one that was or will be on the screen.)
+template<unsigned Panel>
 bool front_lock(hostlink::Picture* out) {
+  auto& front = g_front[Panel];
   uint32_t id;
   {
-    std::lock_guard<std::mutex> hold(g_front.lock);
-    id = g_front.id;
+    std::lock_guard<std::mutex> hold(front.lock);
+    id = front.id;
     iosurface::Props lay;
     void* base = nullptr;
     if (!id || !iosurface::hold(id, &lay, &base)) return false;
-    *out = g_front.picture;
+    *out = front.picture;
   }
   t_front_read = id;
   // (Where the GPU works on the surface in place, its pixels are made current first.)
@@ -1057,21 +1060,27 @@ void front_unlock() {
 
 // Whether the last swap went to the screen as the GPU's own picture (the host's display link),
 // so the panel link has nothing to read of it.
-std::atomic<bool> g_front_on_host{false};
+std::atomic<bool> g_front_on_host[2]{};
 
 // `*copied` (with by_host): the host's display holds the picture in a buffer of its own, and
 // reads the surface no more.
-void present(uint32_t swap_id, uint32_t surface_id, bool by_host = false, bool* copied = nullptr) {
+void present(unsigned panel, uint32_t swap_id, uint32_t surface_id, bool by_host = false, bool* copied = nullptr) {
   if (copied) *copied = false;
-  if (surface_id != g_front.id) {
+  auto& front = g_front[panel];
+  bool same;
+  {
+    std::lock_guard<std::mutex> hold(front.lock);
+    same = surface_id == front.id;
+  }
+  const auto& guest = identity::get();
+  const bool duo = !strcmp(guest.machine, "iPhone19,4") && !strcmp(guest.board, "V68AP");
+  if (!same) {
     iosurface::Props lay;
     void* base = nullptr;
     if (!iosurface::hold(surface_id, &lay, &base)) {
       ILOG(kMissing, "framebuffer: swap %u names surface %u, which does not exist", swap_id, surface_id);
       return;
     }
-    const auto& id = identity::get();
-    const bool duo = !strcmp(id.machine, "iPhone19,4") && !strcmp(id.board, "V68AP");
     const auto fmt = duo_scanout::layout(lay.width, lay.height, lay.bytes_per_row, lay.alloc_size,
                                         lay.pixel_format, lay.bytes_per_element, lay.plane_count,
                                         lay.element_width, lay.element_height, duo);
@@ -1091,19 +1100,33 @@ void present(uint32_t swap_id, uint32_t surface_id, bool by_host = false, bool* 
            lay.pixel_format, w, h, (unsigned long long)lay.bytes_per_row);
     uint32_t old;
     {
-      std::lock_guard<std::mutex> hold(g_front.lock);
-      old = g_front.id;
-      g_front.id = surface_id;
-      g_front.picture = {static_cast<const uint8_t*>(base), w, h, lay.bytes_per_row,
+      std::lock_guard<std::mutex> hold(front.lock);
+      old = front.id;
+      front.id = surface_id;
+      front.picture = {static_cast<const uint8_t*>(base), w, h, lay.bytes_per_row,
                          fmt == duo_scanout::Format::rgba16f, fmt == duo_scanout::Format::rgba8};
     }
     if (old) iosurface::unhold(old);
   }
-  hostlink::set_scanout(front_lock, front_unlock);
-  // The GPU's picture, where the host shows those: the surface's pages are not read at all.
-  const bool on_host = by_host && gpu::present_surface(surface_id, copied);
-  g_front_on_host.store(on_host);
-  if (!on_host) hostlink::changed();
+  hostlink::set_scanout(panel == 0 ? front_lock<0> : front_lock<1>, front_unlock, panel);
+  // Both Duo panels use the checked readback path; legacy GPU relay remains single-panel.
+  const bool on_host = !duo && by_host && gpu::present_surface(surface_id, copied);
+  g_front_on_host[panel].store(on_host);
+  if (!on_host) hostlink::changed(false, panel);
+}
+
+void blank_front(unsigned panel) {
+  const auto& guest = identity::get();
+  if (strcmp(guest.machine, "iPhone19,4") || strcmp(guest.board, "V68AP")) return;
+  auto& front = g_front[panel];
+  uint32_t old;
+  {
+    std::lock_guard<std::mutex> hold(front.lock);
+    old = front.id;
+    front.id = 0;
+    front.picture = {};
+  }
+  if (old) iosurface::unhold(old);
 }
 
 // A swap names, for each layer, a shared event to wait on and one to signal: the GPU's work
@@ -1120,6 +1143,7 @@ struct SwapEvent {
   uint64_t value;
 };
 struct Swap {
+  unsigned panel = 0;
   uint32_t id = 0;
   uint32_t surface = 0;
   std::vector<SwapEvent> waits, signals;
@@ -1169,8 +1193,8 @@ void frames_note(uint64_t taken_ms, uint64_t queued_ms) {
 }
 
 void* show_swaps(void*) {
-  std::vector<SwapEvent> shown;  // the signals of the swap on the glass
-  bool settle = false;
+  std::vector<SwapEvent> displayed[2]; // each panel owns its outstanding signals
+  unsigned settle = 0;
   for (;;) {
     Swap swap;
     {
@@ -1182,18 +1206,26 @@ void* show_swaps(void*) {
           // The last swap's picture is whole by now, where its event came before its copy.
           // (And one the GPU's host shows itself is read once it stands still, by a client
           // of the panel link that takes those: a tool's screenshot.)
-          settle = false;
+          const unsigned pending = settle;
+          settle = 0;
           hold.unlock();
-          hostlink::changed(g_front_on_host.load());
+          for (unsigned panel = 0; panel < 2; ++panel)
+            if (pending & (1u << panel)) hostlink::changed(g_front_on_host[panel].load(), panel);
           hold.lock();
         }
       }
       swap = std::move(g_swaps.front());
       g_swaps.pop_front();
     }
+    auto& shown = displayed[swap.panel];
     if (swap.blank) {
-      // The GPU's host shows the surface no longer, so the compositor may let go of it.
-      if (g_front_on_host.exchange(false)) gpu::present_surface(0);
+      if (g_front_on_host[swap.panel].exchange(false)) gpu::present_surface(0);
+      const auto& guest = identity::get();
+      if (!strcmp(guest.machine, "iPhone19,4") && !strcmp(guest.board, "V68AP")) {
+        blank_front(swap.panel);
+        for (const SwapEvent& e : shown) gpu::event_signal(e.name, e.value);
+        shown.clear();
+      }
       continue;
     }
     const uint64_t taken_ms = frames_now_ms();
@@ -1202,7 +1234,7 @@ void* show_swaps(void*) {
         ILOG(kMissing, "framebuffer: swap %u is shown before its event %llu reached %llu", swap.id,
              (unsigned long long)e.name, (unsigned long long)e.value);
     bool copied = false;
-    if (swap.surface) present(swap.id, swap.surface, true, &copied);
+    if (swap.surface) present(swap.panel, swap.id, swap.surface, true, &copied);
     if (log_on(Log::kFrames)) frames_note(taken_ms, swap.queued_ms);
     // The surfaces of the swap before are off the glass.
     for (const SwapEvent& e : shown) gpu::event_signal(e.name, e.value);
@@ -1217,16 +1249,20 @@ void* show_swaps(void*) {
       for (const SwapEvent& e : shown) gpu::event_signal(e.name, e.value);
       shown.clear();
     }
-    settle = true;
+    settle |= 1u << swap.panel;
   }
   return nullptr;
 }
 
 // The panel is turned off: after the swaps given so far, it shows no surface.
-void swaps_blank() {
+void swaps_blank(unsigned panel) {
   std::lock_guard<std::mutex> hold(g_swaps_lock);
-  if (g_swaps_pid != getpid()) return;  // no swap of this process went to the GPU's host
+  if (g_swaps_pid != getpid()) {
+    blank_front(panel);
+    return;
+  }
   Swap blank;
+  blank.panel = panel;
   blank.blank = true;
   g_swaps.push_back(std::move(blank));
   g_swaps_changed.notify_one();
@@ -1245,7 +1281,7 @@ void swap_end(Swap swap) {
     // No thread of this process shows swaps (yet, or it was a fork's parent's).
     if (swap.waits.empty() && swap.signals.empty()) {
       hold.unlock();
-      if (swap.surface) present(swap.id, swap.surface);
+      if (swap.surface) present(swap.panel, swap.id, swap.surface);
       return;
     }
     g_swaps.clear();
@@ -1253,7 +1289,7 @@ void swap_end(Swap swap) {
     if (create_host_thread(&thread, nullptr, show_swaps, nullptr) != 0) {
       logf("ikernel: no thread for the display's swaps (errno %d)", errno);
       hold.unlock();
-      if (swap.surface) present(swap.id, swap.surface);
+      if (swap.surface) present(swap.panel, swap.id, swap.surface);
       return;
     }
     pthread_detach(thread);
@@ -2508,28 +2544,32 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           inband_out = static_cast<uint32_t>(so.size());
         }
       } else if (cls == "IOMobileFramebufferShim") {
-        // The panel (iPhone14,7's is 1170 x 2532 at 460 ppi). Everything else answers
-        // success with zeros.
+        const auto& guest = identity::get();
+        const bool duo = !strcmp(guest.machine, "iPhone19,4") && !strcmp(guest.board, "V68AP");
+        const unsigned panel = duo && g_nodes[cn.node].name == "dispsec" ? 1u : 0u;
+        // Inner physical geometry from the pinned reference V68 profile; rotation/canvas ABI unverified.
+        const uint32_t width = panel ? 1878 : kPanelWidth;
+        const uint32_t height = panel ? 2670 : kPanelHeight;
+        const uint32_t ppi = panel ? 430 : kPanelPpi;
         if (selector == 8 && scalar_out >= 2) {  // GetDisplaySize
-          oscal[0] = kPanelWidth;
-          oscal[1] = kPanelHeight;
+          oscal[0] = width;
+          oscal[1] = height;
         } else if (selector == 28 && scalar_out >= 1) {  // GetDotPitch
-          oscal[0] = kPanelPpi;
+          oscal[0] = ppi;
         } else if (selector == 29 && inband_out >= 8) {  // GetDisplayArea: mm, two floats
-          float mm[2] = {kPanelWidth * 25.4f / kPanelPpi, kPanelHeight * 25.4f / kPanelPpi};
+          float mm[2] = {width * 25.4f / ppi, height * 25.4f / ppi};
           memcpy(obytes.data(), mm, 8);
         } else if (selector == 12 && !scalars.empty()) {  // RequestPowerChange(on)
-          g_panel_on = scalars[0] != 0;
-          hostlink::power(g_panel_on);
-          if (!g_panel_on) swaps_blank();
+          g_panel_on[panel] = scalars[0] != 0;
+          hostlink::power(g_panel_on[panel], panel);
+          if (!g_panel_on[panel]) swaps_blank(panel);
         } else if (selector == 18 && scalar_out >= 1) {  // IsMainDisplay
-          // The virtual framebuffer drives the sole built-in panel.
-          oscal[0] = 1;
+          oscal[0] = panel == 0; // cover remains primary until native fold ABI is established
         } else if (selector == 25 && scalar_out >= 1) {  // GetPowerState
-          oscal[0] = g_panel_on;
+          oscal[0] = g_panel_on[panel];
         } else if (selector == 4 && scalar_out >= 1) {  // SwapBegin -> swap id
-          static uint32_t swap_id = 0;
-          oscal[0] = ++swap_id;
+          static uint32_t swap_id[2] = {};
+          oscal[0] = ++swap_id[panel];
         } else if (selector == 5 && inband.size() >= 0xac) {  // SwapEnd(swap state)
           if (log_on(Log::kMissing)) {
             // The whole state, as non-zero 32-bit words (to learn its layout).
@@ -2550,6 +2590,7 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           uint32_t ids[5];
           memcpy(ids, inband.data() + 0x98, sizeof ids);
           Swap swap;
+          swap.panel = panel;
           swap.id = ids[0];
           for (int l = 1; l <= 4 && !swap.surface; ++l) swap.surface = ids[l];
           if (inband.size() >= 0x2d0) {

@@ -8,6 +8,8 @@
 // Server to client, 16-byte headers:
 //   a frame: u32 'IDFB', u32 width, u32 height, u32 sequence, then width * height * 4
 //     bytes of RGBA (sent when the picture is not the one sent last);
+//   negotiated Duo frames use 'IDF2' with panel index (0 cover, 1 inner) instead of sequence;
+//   negotiated Duo power uses 'IDP2' with the same panel index in the last word.
 //   the panel's power: u32 'IDPW', u32 on, u32 refresh rate, u32 0 (off: the screen is dark
 //     whatever the last frame was; the rate, in Hz, is how often iOS draws at most, which
 //     is what the client's screen should refresh at: 0 from a server that does not say);
@@ -38,7 +40,7 @@
 //     gravity, as the accelerometer's), u32 0;
 //   Duo host display sample: u32 'IDFD', u32 Android display id, u32 short side, u32 long
 //     side, u32 geometric candidate (0 unknown, 1 cover, 2 inner). Connection-local observation
-//     only; not a guest fold event or a framebuffer selector yet. Legacy clients need not send it.
+//     selects the client's scanout, not a native guest fold event. Legacy clients need not send it.
 //   which pictures it takes: u32 'IDNP', u32 1, then zeros: none that the GPU's host shows
 //     itself (the display link, kernel/display_link.h), which the app that shows those has
 //     no use for. With u32 0, every picture again.
@@ -96,7 +98,7 @@ void battery_before_fork();
 void battery_after_fork(bool child);
 
 // The panel is switched on or off (it starts on).
-void power(bool on);
+void power(bool on, unsigned panel = 0);
 
 // How often iOS wants a motion sensor's samples (microseconds between them, 0: none).
 void sensor_interval(Sensor sensor, uint32_t us);
@@ -113,10 +115,10 @@ struct Picture {
   bool rgba8 = false;
 };
 inline constexpr int kMaxFps = 30;
-void set_scanout(bool (*lock)(Picture*), void (*unlock)());
+void set_scanout(bool (*lock)(Picture*), void (*unlock)(), unsigned panel = 0);
 // The picture changed. `shown_by_host`: the GPU's host shows this one itself, so only a client
 // that takes those too reads it.
-void changed(bool shown_by_host = false);
+void changed(bool shown_by_host = false, unsigned panel = 0);
 
 // Opens the speaker (kAudioDevice in devfs): the descriptor the guest writes to, with
 // O_CLOEXEC if asked. Writes never wait. -1 with errno on failure.

@@ -281,6 +281,18 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     void cancelHostTouches() { cancelTouches(); }
 
+    /** Match the server's candidate selection before sending IDFD; discard frames for the other panel. */
+    void selectDuoDisplay(int candidate) {
+        if (!duo) return;
+        synchronized (lock) {
+            if (!duoFrame.select(candidate)) return;
+            frame = null;
+            panelOn = false;
+        }
+        draw();
+        refreshGestureExclusion();
+    }
+
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         if (!watch) cancelHostTouches();
@@ -615,11 +627,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     // ---- the link (its reader thread) ----
 
     @Override
-    public void onFrame(PanelLink source, int width, int height, ByteBuffer pixels) {
+    public void onFrame(PanelLink source, int panel, int width, int height, ByteBuffer pixels) {
         boolean resized = false;
         boolean firstDuoFrame = false;
         synchronized (lock) {
-            if (link != source || !connected || !DuoFrameState.validSize(width, height, pixels.remaining())) return;
+            if (link != source || !connected || (duo && !duoFrame.accepts(panel)) ||
+                    !DuoFrameState.validSize(width, height, pixels.remaining())) return;
             if (frame == null || frame.getWidth() != width || frame.getHeight() != height) {
                 frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
                 resized = true;
@@ -636,8 +649,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     }
 
     @Override
-    public void onPower(boolean on) {
-        panelOn = on;
+    public void onPower(PanelLink source, int panel, boolean on) {
+        synchronized (lock) {
+            if (link != source || (duo && !duoFrame.accepts(panel))) return;
+            panelOn = on;
+        }
         placeLayer();
         draw();
         refreshGestureExclusion();
@@ -850,7 +866,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     boolean showsIos() {
         if (link == null || !panelOn || waking) return false;
         synchronized (lock) {
-            return !failed && connected && splashStart == 0 && (!duo || duoFrame.visible());
+            return !failed && connected && splashStart == 0 && (!duo || duoFrame.touchAllowed());
         }
     }
 
@@ -926,7 +942,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (link == null) return false;
         int action = e.getActionMasked();
         synchronized (lock) {
-            if (duo && (failed || !duoFrame.visible())) return true;
+            if (duo && (failed || !duoFrame.touchAllowed())) return true;
             if (splashStart != 0) {  // the animation covers the panel: iOS gets no touch it cannot show
                 if (up(SystemClock.uptimeMillis()) && splashFade == 0 && action == MotionEvent.ACTION_DOWN) {
                     splashFade = SystemClock.uptimeMillis();  // iOS is up: one cuts the story short
