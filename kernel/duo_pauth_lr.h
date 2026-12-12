@@ -129,10 +129,12 @@ inline Result execute(uint32_t word, Word* r, PC& pc, SP sp, bool& state,
   const uint64_t mod=dual?modifier(first,second):first;
   const uint64_t raw=r[d];
   const uint64_t pointer=op.kind==K::sign?raw:backend.strip(raw);
-  // Only untagged guest instruction pointers (or null for non-branching
-  // register-pair operations) are supported by this initial compatibility path.
+  // The dyld entry has no caller: LR starts at zero, and a PACIBSPPC
+  // prologue may sign that value before calling any other routine.
+  // Signing/authenticating zero is valid for non-branching instructions.
+  // Never permit an authenticated return to address zero.
   if ((pointer!=0 && (pointer<lo || pointer>=hi || (pointer&3))) ||
-      (pointer==0 && (!reg_pair || op.kind==K::ret))) return Result::rejected;
+      (pointer==0 && op.kind==K::ret)) return Result::rejected;
   const uint64_t signed_value=backend.sign(op.key_b,pointer,mod);
   if(op.kind==K::sign) {
     if(backend.strip(signed_value)!=pointer) return Result::rejected;

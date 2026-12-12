@@ -40,5 +40,30 @@ int main(){
    pc=site;state=false;r[30]=target;assert(run(udf_base+(b?2:1))==Result::done&&r[30]==sign(b,target,sp));
    pc=site+8;assert(run(udf_base+(b?4:3))==Result::done&&r[30]==target);
  }
+ // Exact Dyld entry failure from V68AP 24B91034 on Fold8.
+ // A zero LR must be signed, not treated as an invalid branch target.
+ constexpr uint64_t entry_site=0x104003b78ull, entry_sp=0x16ffffd00ull;
+ for(bool b:{false,true}) {
+   uint64_t entry_regs[31]{};
+   uint64_t entry_pc=entry_site;
+   bool entry_state=false;
+   auto run_entry=[&](uint32_t w) {
+     return execute(w,entry_regs,entry_pc,entry_sp,entry_state,backend,lo,hi);
+   };
+   assert(run_entry(b?0xdac1a7feu:0xdac1a3feu)==Result::done);
+   const auto signed_null=entry_regs[30];
+   assert(entry_pc==entry_site+4 && strip(signed_null)==0);
+   assert(signed_null==sign(b,0,modifier(entry_sp,entry_site)));
+   entry_pc=entry_site+8;
+   assert(run_entry(b?0xf3a0005fu:0xf380005fu)==Result::done && entry_regs[30]==0);
+   entry_regs[30]=signed_null;
+   entry_pc=entry_site+8;
+   assert(run_entry(b?0x5520005fu:0x5500005fu)==Result::rejected);
+   assert(entry_pc==entry_site+8 && entry_regs[30]==signed_null);
+   entry_regs[30]=signed_null^(1ull<<63);
+   const auto corrupted=entry_regs[30];
+   assert(run_entry(b?0xf3a0005fu:0xf380005fu)==Result::rejected);
+   assert(entry_regs[30]==corrupted && entry_pc==entry_site+8);
+ }
  std::puts("duo_lr_compat_test PASS (mock backend; no native/device execution)");
 }
