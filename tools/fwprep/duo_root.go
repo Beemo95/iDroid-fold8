@@ -104,6 +104,9 @@ func duoExtractRoot(a *localIPSW, out string, dt *dtNode) error {
 	if err := duoPrepareDataDirs(root); err != nil {
 		return fmt.Errorf("Duo Data layout: %w", err)
 	}
+	if err := duoPrepareFirstBoot(root); err != nil {
+		return fmt.Errorf("Duo first boot: %w", err)
+	}
 	if err := os.WriteFile(filepath.Join(out, "duo-status.txt"), []byte(duoRootPrepared), 0600); err != nil {
 		return err
 	}

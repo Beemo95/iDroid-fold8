@@ -38,6 +38,8 @@ func main() {
 		err = duoStage(os.Args[2:])
 	case "duo-prepare-root":
 		err = duoPrepareRoot(os.Args[2:])
+	case "duo-install":
+		err = duoInstall(os.Args[2:])
 	case "duo-format-data":
 		err = duoBootCmd(os.Args[2:], false)
 	case "duo-launch":
@@ -74,7 +76,8 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage: fwprep install -firmware DIR -root DIR -ikernel PATH [-device MODEL]
        fwprep duo-stage -ipsw FILE -out NEW_DIR
-       fwprep duo-prepare-root -ipsw FILE -out NEW_DIR
+       fwprep duo-prepare-root (-ipsw FILE | -ipsw-socket PATH) -out NEW_DIR
+       fwprep duo-install (-ipsw FILE | -ipsw-socket PATH) -out NEW_DIR -ikernel PATH
        fwprep duo-format-data -root DIR -ikernel PATH
        fwprep duo-launch -root DIR -ikernel PATH
        fwprep duo-inspect CACHE_DIR

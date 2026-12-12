@@ -177,6 +177,9 @@ func duoBootCmd(args []string, launch bool) error {
 	if _, err := duoRegular(root, "sbin/newfs_apfs"); err != nil {
 		return err
 	}
+	if err := duoPrepareFirstBoot(root); err != nil {
+		return err
+	}
 	return duoFormatDisk(dir, func() error {
 		scratch, err := os.MkdirTemp(dir, "duo-format-scratch-")
 		if err != nil {

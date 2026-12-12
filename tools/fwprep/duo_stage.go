@@ -16,24 +16,38 @@ import (
 // inspection directory, not an installable root. No system volume or Data volume
 // is created and no cache code is rewritten.
 func duoStage(args []string) error {
-	return duoStageMode(args, false)
+	return duoStageMode(args, false, false)
 }
 
 func duoPrepareRoot(args []string) error {
-	return duoStageMode(args, true)
+	return duoStageMode(args, true, false)
 }
 
-func duoStageMode(args []string, fullRoot bool) error {
+func duoInstall(args []string) error {
+	return duoStageMode(args, true, true)
+}
+
+func duoStageMode(args []string, fullRoot, install bool) error {
 	command := "duo-stage"
 	if fullRoot { command = "duo-prepare-root" }
+	if install { command = "duo-install" }
 	fl := flag.NewFlagSet(command, flag.ContinueOnError)
 	ipsw := fl.String("ipsw", "", "local iPhone19,4 24B91034 restore archive")
-	out := fl.String("out", "", "new inspection directory (must not exist)")
+	out := fl.String("out", "", "new output directory (must not exist)")
+	socket := fl.String("ipsw-socket", "", "private Unix socket receiving a seekable IPSW descriptor")
+	kernel := fl.String("ikernel", "", "ikernel executable for duo-install")
 	if err := fl.Parse(args); err != nil { return err }
-	if *ipsw == "" || *out == "" || fl.NArg() != 0 {
-		return fmt.Errorf("usage: fwprep %s -ipsw FILE -out NEW_DIR", command)
+	if (*ipsw == "") == (*socket == "") || *out == "" || fl.NArg() != 0 ||
+		install != (*kernel != "") {
+		return fmt.Errorf("%s requires exactly one IPSW source (-ipsw or -ipsw-socket), -out, and -ikernel only for duo-install", command)
 	}
-	source, err := os.Open(*ipsw)
+	var source *os.File
+	var err error
+	if *socket != "" {
+		source, err = receiveFirmwareFD(*socket)
+	} else {
+		source, err = os.Open(*ipsw)
+	}
 	if err != nil { return err }
 	defer source.Close()
 	stat, err := source.Stat()
@@ -86,7 +100,16 @@ func duoStageMode(args []string, fullRoot bool) error {
 	if err := os.Mkdir(*out, 0700); err != nil { return err }
 	if err := os.WriteFile(filepath.Join(*out, duoTree), tree, 0600); err != nil { return err }
 	if err := os.WriteFile(filepath.Join(*out, "BuildManifest.plist"), raw, 0600); err != nil { return err }
-	if fullRoot { return duoExtractRoot(a, *out, dt) }
+	if fullRoot {
+		if err := duoExtractRoot(a, *out, dt); err != nil { return err }
+		if !install { return nil }
+		step("duo-format-data")
+		if err := duoBootCmd([]string{"-root", filepath.Join(*out, "root"), "-ikernel", *kernel}, false); err != nil {
+			return err
+		}
+		step("done")
+		return nil
+	}
 	section, size, err := a.section(duoCryptex)
 	if err != nil { return err }
 	img, err := openImageSource(filepath.Join(*out, duoCryptex), section, size)
