@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "duo_mapping.h"
+#include "duo_entry.h"
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
@@ -98,6 +99,46 @@ bool Set::prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
     candidate.push_back(std::move(v));
   }
   views_.swap(candidate);
+  return true;
+}
+
+bool Set::rewrite_tls(const std::vector<duo_cache_text::Range>& ranges, size_t& hits) {
+  // Validate every range before changing protections. Ranges are sorted and
+  // cannot cross mappings, overlap, or include a non-executable view.
+  size_t index=0;
+  uint64_t end=0;
+  for (const auto& r:ranges) {
+    if (!r.size || r.addr%4 || r.size%4 || r.addr<end || r.addr>UINT64_MAX-r.size) return false;
+    end=r.addr+r.size;
+    while(index<views_.size() && r.addr>=views_[index].address_+views_[index].size_) ++index;
+    if(index==views_.size()) return false;
+    const auto& v=views_[index];
+    if(!(v.init_prot_&4) || r.addr<v.address_ || end>v.address_+v.size_) return false;
+  }
+  size_t total=0;
+  index=0;
+  for (auto& v:views_) {
+    bool writable=false;
+    while(index<ranges.size() && ranges[index].addr<v.address_+v.size_) {
+      const auto& r=ranges[index++];
+      auto* p=v.data_+(r.addr-v.address_);
+      // Avoid dirtying code pages that do not contain TLS reads.
+      for(size_t i=0;i<r.size;i+=4) {
+        uint32_t old;
+        memcpy(&old,p+i,4);
+        uint32_t next=duo_entry::tls_word(old);
+        if(next==old) continue;
+        if(!writable) {
+          if(mprotect(v.data_,v.size_,PROT_READ|PROT_WRITE)) return false;
+          writable=true;
+        }
+        memcpy(p+i,&next,4);
+        ++total;
+      }
+    }
+    if(writable && mprotect(v.data_,v.size_,PROT_READ)) return false;
+  }
+  hits=total;
   return true;
 }
 

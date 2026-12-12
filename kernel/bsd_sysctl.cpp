@@ -12,6 +12,7 @@
 #include "commpage.h"
 #include "darwin.h"
 #include "identity.h"
+#include "duo_pac_policy.h"
 #include "log.h"
 #include "memobj.h"
 #include "proc.h"
@@ -131,7 +132,11 @@ const Entry kEntries[] = {
     {"hw.cputype", {0}, [] { return i32(0x0100000C); }},
     {"hw.cpusubtype", {0}, [] { return i32(2); }},
     {"hw.cpu64bit_capable", {0}, [] { return i32(1); }},
-    {"hw.cpufamily", {0}, [] { return i32(static_cast<int32_t>(0xda33d83du)); }},
+    {"hw.cpufamily", {0}, [] {
+      const auto& id=identity::get();
+      const bool duo=duo_pac_policy::mode(id.machine,id.board)==duo_pac_policy::Mode::native;
+      return i32(duo ? 0 : static_cast<int32_t>(0xda33d83du));
+    }},
     {"hw.cpusubfamily", {0}, [] { return i32(2); }},
     {"hw.cachelinesize", {0}, [] { return i64(128); }},
     {"hw.l1icachesize", {0}, [] { return i64(131072); }},

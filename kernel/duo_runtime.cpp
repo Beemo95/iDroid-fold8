@@ -8,6 +8,7 @@
 #include "trap.h"
 #include "vm.h"
 #include <cstring>
+#include <cstdio>
 #include <sys/stat.h>
 
 namespace idroid::duo_runtime {
@@ -24,7 +25,7 @@ bool prepare(loader::SharedCache& cache, std::string& error) {
     return fail("cannot resolve the pinned x1 cache path");
   duo_mapping::Set staged;
   duo_loader::Info info;
-  if (!duo_loader::prepare(dir, staged, info, duo_pac::sign, nullptr, error)) return false;
+  if (!duo_loader::prepare(dir, staged, info, duo_pac::sign, nullptr, error, true)) return false;
   struct stat st{};
   if (stat(file, &st) || !S_ISREG(st.st_mode) ||
       static_cast<uint64_t>(st.st_dev) != info.host_dev ||
@@ -55,6 +56,7 @@ bool prepare(loader::SharedCache& cache, std::string& error) {
   memcpy(next.uuid, info.uuid, sizeof next.uuid);
   loader::register_file(next.dev, next.ino, duo_dynamic::kCache);
   cache = next;
+  printf("Duo cache TLS reads rewritten: %zu\n", info.tls_words);
   error.clear();
   return true;
 }

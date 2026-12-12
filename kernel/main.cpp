@@ -117,6 +117,8 @@ int main(int argc, char** argv) {
       printf("Duo standalone dyld mapped: mh=%#llx entry=%#llx; execution NOT RUN\n",
              (unsigned long long)dyld.mh, (unsigned long long)dyld.entry);
       if (entry) {
+        commpage::install();
+        printf("Duo commpage prepared using conservative CPU family; ABI NOT VERIFIED\n");
         uint64_t sp = 0;
         // Diagnostic only: no Mach thread port has been allocated.
         if (!duo_entry::prepare_stack(launchd, cache, "/sbin/launchd", 0, sp)) {

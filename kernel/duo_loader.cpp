@@ -106,7 +106,7 @@ const Spec* containing(const std::vector<Spec>& specs,uint64_t addr,uint64_t siz
 }
 
 bool prepare(const char* directory,duo_mapping::Set& out,Info& info,
-             duo_fixups::Sign signer,void* context,std::string& error) {
+             duo_fixups::Sign signer,void* context,std::string& error,bool runtime_tls) {
   auto fail=[&](const char* why){error=why;return false;};
   if (!directory||!*directory) return fail("missing cache directory");
   Fds fds;
@@ -168,8 +168,44 @@ bool prepare(const char* directory,duo_mapping::Set& out,Info& info,
       !file_size(mh->fd,filelen)||!read(mh->fd,filelen,mh->file_offset+next.mh-mh->address,magic,8)||
       read_u32(magic)!=0xfeedfacf||read_u32(magic+4)!=0x0100000c) return fail("invalid dyld Mach-O or entry");
   next.files=names.size()+1; next.mappings=specs.size();
-  if (!out.prepare(specs,next.base,next.end,signer,context))
+  std::vector<duo_cache_text::Range> code;
+  if(runtime_tls) {
+    const uint64_t table=read_word(h.data()+0x88), rows=read_word(h.data()+0x90);
+    if(!table || !rows || rows>65536 || table>n || rows>(n-table)/32)
+      return fail("invalid image text catalog");
+    std::set<uint64_t> images;
+    auto collect_image=[&](uint64_t addr,uint64_t text_size,bool dyld) {
+      const Spec* s=containing(specs,addr,text_size);
+      uint64_t len=0;
+      uint8_t head[32];
+      if(!s || !(s->init_prot&4) || text_size<32 || !file_size(s->fd,len)) return false;
+      const uint64_t offset=s->file_offset+addr-s->address;
+      if(!read(s->fd,len,offset,head,32)) return false;
+      const uint64_t bytes=32ull+read_u32(head+20);
+      if(bytes>text_size || bytes>4u*1024*1024+32) return false;
+      std::vector<uint8_t> commands(bytes);
+      return read(s->fd,len,offset,commands.data(),commands.size()) &&
+             duo_cache_text::collect(commands.data(),commands.size(),addr,text_size,dyld,code);
+    };
+    for(uint64_t i=0;i<rows;++i) {
+      uint8_t row[32];
+      if(!read(main,n,table+i*32,row,32)) return fail("short image text catalog");
+      const uint64_t addr=read_word(row+16), size=read_u32(row+24);
+      if(!images.insert(addr).second || !collect_image(addr,size,addr==next.mh))
+        return fail("invalid cache image instruction sections");
+    }
+    if(!images.count(next.mh) &&
+        !collect_image(next.mh,mh->size-(next.mh-mh->address),true))
+      return fail("invalid in-cache dyld instruction sections");
+    if(code.empty()) return fail("no cache instruction sections");
+    std::sort(code.begin(),code.end(),[](auto a,auto b){return a.addr<b.addr;});
+  }
+  duo_mapping::Set staged;
+  if (!staged.prepare(specs,next.base,next.end,signer,context))
     return fail("private cache staging failed (mapping, slide or signer)");
+  if(runtime_tls && !staged.rewrite_tls(code,next.tls_words))
+    return fail("cache TLS rewriting failed");
+  out=std::move(staged);
   info=next; error.clear(); return true;
 }
 }

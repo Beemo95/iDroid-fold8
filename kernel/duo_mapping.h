@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "duo_fixups.h"
+#include "duo_cache_text.h"
 #include <vector>
 
 namespace idroid::duo_mapping {
@@ -55,6 +56,8 @@ class Set {
   // Move private views into free reserved addresses; consume views on success
   // or after a failed move. Preflight failure leaves the staged set intact.
   bool install_reserved(const Reservation& reservation);
+  // Modifies only private staged executable views. Discard set on failure.
+  bool rewrite_tls(const std::vector<duo_cache_text::Range>& ranges, size_t& hits);
   const std::vector<View>& views() const { return views_; }
   void clear() { views_.clear(); }
 

@@ -12,6 +12,8 @@
 #include <ctime>
 
 #include "commpage.h"
+#include "identity.h"
+#include "duo_pac_policy.h"
 #include "log.h"
 #include "vm.h"
 
@@ -113,7 +115,10 @@ void install() {
     put<uint8_t>(p, 0x036, static_cast<uint8_t>(ncpu));
     put<uint8_t>(p, 0x037, 14);                        // kernel page shift
     put<uint64_t>(p, 0x038, mem);
-    put<uint32_t>(p, 0x080, 0xda33d83d);               // CPUFAMILY_ARM_BLIZZARD_AVALANCHE (A15)
+    const auto& id=identity::get();
+    const bool duo=duo_pac_policy::mode(id.machine,id.board)==duo_pac_policy::Mode::native;
+    // CPUFAMILY_UNKNOWN until the V68 family value is verified; not A15.
+    put<uint32_t>(p, 0x080, duo ? 0u : 0xda33d83du);
     put<uint32_t>(p, 0x084, 0);                        // dev firmware: no
   }
   // The A15 timebase is also used by Swift when it converts task deadlines to ticks.
