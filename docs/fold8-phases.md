@@ -10,7 +10,7 @@ Goal: a real V68AP iPhone19,4 guest on Galaxy Z Fold8, without root, with hardwa
 | 03A | ISA hardware diagnosis | Native scalar CPA and PAuth_LR probe results on Fold8 | Probe source added |
 | 03B | ISA compatibility | Unsupported instructions handled with verified semantics, including authentication failure; guest-mode PAC configuration accounted for | Partial scalar fallback; PAC pending |
 | 04A | Read-only x1 cache and image analysis | Selected family, mappings, slide tables and image bounds validated on real cache | Partial: cache catalog/mapping/v5 chains and QuartzCore image ownership implemented; real input pending |
-| 04B | x1 loader | Correct mappings and relocations, no legacy offsets; isolated guest executable starts | Partial: x1 catalog to private staging wired; guest placement and signer pending |
+| 04B | x1 loader | Correct mappings and relocations, no legacy offsets; isolated guest executable starts | Partial: x1 staging and reserved guest placement helpers implemented; signer and boot integration pending |
 | 05A | Device identity and IOKit | Separate V68AP root/data; correct sysctl and registry; launchd runs | Pending |
 | 05B | CPU-rendered guest | backboardd and SpringBoard render and accept input | Pending |
 | 06 | GPU | Adreno/Vulkan draws real Duo guest frames | Pending |
@@ -53,3 +53,7 @@ The layout inspector now supplies a sorted VM-to-file index to the QuartzCore im
 The native loader reads the pinned main UUID, subcache catalog and mapping/slide tables, validates guest range, dynamic region and dyld header/entry, then calls the transactional staging core. `ikernel --duo-cache-stage-check CACHE_DIR` is a standalone diagnostic; it has no PAC signer, so authenticated chains are rejected. No fixed-address mapping, guest initialization, legacy patches or execution is enabled. Source files must remain stable during the call. Android build, actual firmware and signer integration remain unverified. The boot gate is unchanged.
 
 Host integration test `tests/host/duo_loader_test.cpp` passed with C++20, UBSan, -Wall -Wextra -Werror, -fno-exceptions and -fno-rtti. It uses synthetic main/subcache files, actual private mmap, v5 fixups and rejects bad UUID, missing signer, non-executable entry, overlapping dynamic region and invalid suffix without replacing previous views. It does not prove real cache compatibility or guest execution.
+
+## Phase 04B-3b — reserved guest placement
+
+The staging set can now transfer its file-backed views to already reserved, unused guest addresses with mremap, apply final protections and publish allocator marks only after every move succeeds. If a move fails, both prior destinations and the failed destination are restored to PROT_NONE before staging views are discarded. The VM adapter requires exclusive initialization after reserve_all; it is compiled but not called by the active boot path. Host placement and existing loader integration tests passed (C++20, UBSan, warnings as errors, no exceptions/RTTI). The placement test injects a second move failure after removing its destination, verifies both reservations are restored, and checks source file integrity after successful placement. Guest adapter compiled to a host object; full Android linkage and real firmware remain unverified. No production PAC signer or actual guest entry yet.

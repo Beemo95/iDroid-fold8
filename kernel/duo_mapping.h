@@ -36,6 +36,15 @@ class View {
   uint32_t init_prot_ = 0;
 };
 
+// Callbacks refer to an already reserved VM range. Installation must run before
+// guest threads start, with exclusive ownership of this range and allocator.
+struct Reservation {
+  uint64_t begin, end;
+  bool (*is_free)(void*, uint64_t, size_t);
+  void (*mark_used)(void*, uint64_t, size_t);
+  void* context;
+};
+
 class Set {
  public:
   // The full batch is validated and staged before replacing the previous views.
@@ -43,6 +52,9 @@ class Set {
   // Input files must not be concurrently modified or truncated by another process.
   bool prepare(const std::vector<Spec>& specs, uint64_t base, uint64_t end,
                duo_fixups::Sign signer, void* context);
+  // Move private views into free reserved addresses; consume views on success
+  // or after a failed move. Preflight failure leaves the staged set intact.
+  bool install_reserved(const Reservation& reservation);
   const std::vector<View>& views() const { return views_; }
   void clear() { views_.clear(); }
 
