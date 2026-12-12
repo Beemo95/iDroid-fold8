@@ -51,3 +51,5 @@ The layout inspector now supplies a sorted VM-to-file index to the QuartzCore im
 ## Phase 04B-3 — x1 catalog to staging
 
 The native loader reads the pinned main UUID, subcache catalog and mapping/slide tables, validates guest range, dynamic region and dyld header/entry, then calls the transactional staging core. `ikernel --duo-cache-stage-check CACHE_DIR` is a standalone diagnostic; it has no PAC signer, so authenticated chains are rejected. No fixed-address mapping, guest initialization, legacy patches or execution is enabled. Source files must remain stable during the call. Android build, actual firmware and signer integration remain unverified. The boot gate is unchanged.
+
+Host integration test `tests/host/duo_loader_test.cpp` passed with C++20, UBSan, -Wall -Wextra -Werror, -fno-exceptions and -fno-rtti. It uses synthetic main/subcache files, actual private mmap, v5 fixups and rejects bad UUID, missing signer, non-executable entry, overlapping dynamic region and invalid suffix without replacing previous views. It does not prove real cache compatibility or guest execution.
