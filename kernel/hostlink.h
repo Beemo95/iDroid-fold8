@@ -36,6 +36,9 @@
 //     a reference frame with z vertical to the device's axes), f32 rotation rate x, y, z
 //     (radians a second, without the gyro's bias), f32 user acceleration x, y, z (g, without
 //     gravity, as the accelerometer's), u32 0;
+//   Duo host display sample: u32 'IDFD', u32 Android display id, u32 short side, u32 long
+//     side, u32 geometric candidate (0 unknown, 1 cover, 2 inner). Connection-local observation
+//     only; not a guest fold event or a framebuffer selector yet. Legacy clients need not send it.
 //   which pictures it takes: u32 'IDNP', u32 1, then zeros: none that the GPU's host shows
 //     itself (the display link, kernel/display_link.h), which the app that shows those has
 //     no use for. With u32 0, every picture again.

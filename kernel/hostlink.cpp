@@ -3,6 +3,8 @@
 #include "signals.h"
 #include "hostlink.h"
 #include "duo_scanout.h"
+#include "duo_host_display.h"
+#include "identity.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -63,6 +65,7 @@ struct PanelClient {
   int fd;
   bool gone = false;  // its connection ended (under g_lock)
   bool host_shown = true;  // it takes the pictures the GPU's host shows itself too (under g_lock)
+  duo_host_display::State display{}; // this connection only; under g_lock
 };
 std::atomic<InputSink> g_sink{nullptr};
 std::atomic<bool> g_started{false};
@@ -141,6 +144,20 @@ void* touch_main(void* arg) {
     } else if (magic == kWheelMagic) {
       in.kind = Input::kWheel;
       memcpy(&in.y, &w[0], 4);
+    } else if (magic == duo_host_display::kMagic) {
+      const auto& guest = identity::get();
+      duo_host_display::State next;
+      if (!strcmp(guest.machine, "iPhone19,4") && !strcmp(guest.board, "V68AP") &&
+          duo_host_display::decode(w, next)) {
+        pthread_mutex_lock(&g_lock);
+        const bool changed = !client->display.same(next);
+        client->display = next;
+        pthread_mutex_unlock(&g_lock);
+        if (changed)
+          logf("Duo host display: id=%u mode=%ux%u candidate=%u (host only)", next.display_id,
+               next.short_side, next.long_side, static_cast<unsigned>(next.candidate));
+      }
+      continue; // never inject an unverified guest hinge or display event
     } else if (magic == kNoPicturesMagic) {
       pthread_mutex_lock(&g_lock);
       client->host_shown = w[0] == 0;

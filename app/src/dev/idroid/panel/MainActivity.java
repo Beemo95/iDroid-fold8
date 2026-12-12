@@ -77,7 +77,16 @@ public final class MainActivity extends Activity {
         link = new PanelLink(panel, this);
         panel.setLink(link);
         watch = Device.current(this) == Device.WATCH;
-        if (!watch) foldDisplay = new FoldController(this, panel::hostDisplayChanged);
+        if (!watch) {
+            foldDisplay = new FoldController(this, panel, (snapshot, transition) -> {
+                // Cancel old-coordinate touches before reporting a new physical display.
+                if (transition) panel.hostDisplayChanged();
+                if (Device.current(this) == Device.DUO) link.hostDisplay(snapshot);
+            });
+            panel.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                if (r - l != oldR - oldL || b - t != oldB - oldT) foldDisplay.refresh();
+            });
+        }
         // The watch's system has no daemon of ours to say its face is up (PanelView waits instead).
         if (Device.current(this) == Device.PHONE) homeReady = new HomeReady(this, panel);
         if (watch) setContentView(withWatchCase(panel)); else setContentView(panel);
@@ -282,6 +291,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (foldDisplay != null) foldDisplay.refresh();
         applyImmersiveMode();
     }
 

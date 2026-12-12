@@ -48,7 +48,17 @@ final class PanelLink {
     private final Listener listener;
     private final android.content.Context context;
     private MotionSensors sensors;
-    private final LinkedBlockingQueue<byte[]> outgoing = new LinkedBlockingQueue<>();
+    private static final class Pending {
+        final Socket connection;
+        final byte[] bytes;
+        Pending(Socket connection, byte[] bytes) {
+            this.connection = connection;
+            this.bytes = bytes;
+        }
+    }
+
+    private final LinkedBlockingQueue<Pending> outgoing = new LinkedBlockingQueue<>();
+    private FoldDisplayState.Snapshot hostDisplay; // guarded by this; latest state survives reconnect
     private volatile boolean running = true;
     private boolean started;
     private int port = PORT;
@@ -152,8 +162,13 @@ final class PanelLink {
         return ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).putInt(magic);
     }
 
-    private void send(ByteBuffer packet) {
-        if (socket != null) outgoing.offer(packet.array());
+    synchronized void hostDisplay(FoldDisplayState.Snapshot snapshot) {
+        hostDisplay = snapshot;
+        send(snapshot.packet());
+    }
+
+    private synchronized void send(ByteBuffer packet) {
+        if (socket != null) outgoing.offer(new Pending(socket, packet.array()));
     }
 
     private void readLoop() {
@@ -169,6 +184,7 @@ final class PanelLink {
                     outgoing.clear();
                     touchTime = 0;
                     socket = s;
+                    if (hostDisplay != null) send(hostDisplay.packet());
                 }
                 // The pictures the GPU's host shows come as its buffers (DisplayLink), not here.
                 if (DisplayLink.LOADED && Device.current(context) != Device.DUO) send(packet(NO_PICTURES).putInt(1).putInt(0).putInt(0).putInt(0));
@@ -215,11 +231,11 @@ final class PanelLink {
     private void writeLoop() {
         while (running) {
             try {
-                byte[] packet = outgoing.take();
-                Socket s = socket;
-                if (s == null) continue;
+                Pending packet = outgoing.take();
+                Socket s = packet.connection;
+                if (s != socket) continue; // never replay a previous connection's touches or display state
                 OutputStream out = s.getOutputStream();
-                out.write(packet);
+                out.write(packet.bytes);
                 out.flush();
             } catch (InterruptedException e) {
                 return;
