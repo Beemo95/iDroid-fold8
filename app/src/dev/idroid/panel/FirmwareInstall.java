@@ -94,37 +94,52 @@ final class FirmwareInstall {
         status.done = 0;
         status.rate = 0;
         status.error = null;
-        File home = Kernel.home(context), root = new File(home, "root"), staging = staging(context);
+        final boolean duo = device == Device.DUO;
+        File home = Kernel.home(context), root = new File(home, "root");
+        File staging = duo ? DuoInstallLayout.stage(home) : staging(context);
         String libs = context.getApplicationInfo().nativeLibraryDir;
         String lastError = null;
         File socketPath = local == null ? null : new File(home, "ipsw-" + UUID.randomUUID().toString().substring(0, 12) + ".sock");
         try (ParcelFileDescriptor fd = local == null ? null : context.getContentResolver().openFileDescriptor(local, "r")) {
             if (local != null && fd == null) throw new IOException("Cannot open local IPSW");
-            ProcessBuilder b = new ProcessBuilder(libs + "/libfwprep.so", "install",
+            if (duo && fd == null) throw new IOException("Duo requires a local seekable IPSW");
+            if (duo && new File(home, "active").exists()) throw new IOException("Duo active installation already exists");
+            ProcessBuilder b = duo ? new ProcessBuilder(libs + "/libfwprep.so", "duo-install",
+                    "-out", staging.getPath(), "-ikernel", libs + "/libikernel.so",
+                    "-ipsw-socket", socketPath.getAbsolutePath())
+                    : new ProcessBuilder(libs + "/libfwprep.so", "install",
                     "-firmware", FirmwareDownload.dir(context).getPath(),
                     "-root", staging.getPath(),
                     "-ikernel", libs + "/libikernel.so",
-                    "-device", device.model)
-                    .directory(home)
+                    "-device", device.model);
+            b.directory(home)
                     .redirectError(new File(home, "fwprep.log"));
             if (fd != null) {
                 try { Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET); }
                 catch (android.system.ErrnoException e) { throw new IOException("Select a local, seekable IPSW file", e); }
-                b.command().add("-local-ipsw");
-                b.command().add("-local-ipsw-socket");
-                b.command().add(socketPath.getAbsolutePath());
+                if (!duo) {
+                    b.command().add("-local-ipsw");
+                    b.command().add("-local-ipsw-socket");
+                    b.command().add(socketPath.getAbsolutePath());
+                }
             }
             process = b.start();
             if (stopped) process.destroyForcibly();
             if (fd != null && !stopped) sendFirmwareFd(socketPath, fd);
             long base = 0, sampleAt = System.nanoTime(), sampleDone = 0;
             boolean finished = false;
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream()));
+                 java.io.BufferedWriter progressLog = duo ? new java.io.BufferedWriter(new java.io.FileWriter(new File(home, "fwprep-progress.log"))) : null) {
                 for (String line; (line = r.readLine()) != null; ) {
+                    if (progressLog != null) {
+                        progressLog.write(line);
+                        progressLog.newLine();
+                        progressLog.flush();
+                    }
                     String[] w = line.split(" ", 3);
                     if (w[0].equals("step") && w.length > 1) {
                         if (status.step >= 0) base += WEIGHTS[status.step];
-                        status.step = indexOf(w[1]);
+                        status.step = indexOf(duo ? duoStep(w[1]) : w[1]);
                         if (w[1].equals("done")) finished = true;
                         status.done = base;
                     } else if (w[0].equals("progress") && w.length > 2 && status.step >= 0) {
@@ -151,8 +166,16 @@ final class FirmwareInstall {
                 return false;
             }
             if (exit != 0 || !finished) throw new IOException(lastError != null ? lastError : "fwprep exited with " + exit);
-            if (root.exists() && !deleteTree(root)) throw new IOException("cannot remove the old " + root);
-            if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
+            if (duo) {
+                for (String name : new String[] {"fwprep.log", "fwprep-progress.log"}) {
+                    File log = new File(home, name);
+                    if (log.isFile()) java.nio.file.Files.copy(log.toPath(), new File(staging, name).toPath());
+                }
+                DuoInstallLayout.publish(home, staging);
+            } else {
+                if (root.exists() && !deleteTree(root)) throw new IOException("cannot remove the old " + root);
+                if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
+            }
             status.done = total();
             status.phase = Phase.DONE;
             Log.i(TAG, "firmware installed");
@@ -170,7 +193,7 @@ final class FirmwareInstall {
             }
             process = null;
             if (socketPath != null) socketPath.delete();
-            if (local != null) {
+            if (local != null && !duo) {
                 new File(FirmwareDownload.dir(context), device.deviceTree() + ".local").delete();
                 if (status.phase != Phase.DONE) deleteTree(staging);
             }
@@ -199,6 +222,17 @@ final class FirmwareInstall {
             }
         }
         throw new IOException("Firmware descriptor handoff failed", last);
+    }
+
+    private static String duoStep(String step) {
+        switch (step) {
+            case "duo-system": return "system";
+            case "duo-cryptex": return "cryptex";
+            case "duo-root-check": return "cache";
+            case "duo-registry": return "registry";
+            case "duo-format-data": return "data";
+            default: return step;
+        }
     }
 
     private static int indexOf(String step) {

@@ -41,7 +41,10 @@ final class Kernel {
 
     /** Is the firmware's root file system in place (scripts/demo.sh puts it there)? */
     static boolean hasFirmware(Context c) {
-        return new File(home(c), "root/sbin/launchd").exists();
+        File dir = home(c);
+        if (Device.current(c) == Device.DUO)
+            return "active".equals(dir.getName()) && DuoInstallLayout.ready(dir);
+        return new File(dir, "root/sbin/launchd").exists();
     }
 
     /** Boots iOS unless it is running already (from this or an earlier app process). */
@@ -62,15 +65,22 @@ final class Kernel {
         String ikernel = c.getApplicationInfo().nativeLibraryDir + "/libikernel.so";
         java.util.List<String> cmd = new java.util.ArrayList<>();
         cmd.add(ikernel);
+        boolean duo = Device.current(c) == Device.DUO;
+        if (duo) {
+            cmd.add("--duo-experimental");
+            cmd.add("--log");
+            cmd.add("load,missing");
+        }
         cmd.add("--root");
         cmd.add(new File(home, "root").getPath());
         cmd.add("--battery-socket");
         cmd.add(BatteryLink.socketPath(c).getPath());
-        GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer, an 8-bit framebuffer
+        // Duo has its own prepared registry and unmodified first-boot jobs.
+        if (!duo) GuestFiles.install(c, new File(home, "root"));
         // Hardware rendering, where the GPU's host starts.
         boolean phone = Device.current(c) == Device.PHONE;
         PanelGeometry panel = PanelConfig.forBoot(c);
-        java.util.List<String> gpu = Gpu.start(c, home, panel);
+        java.util.List<String> gpu = duo ? java.util.Collections.emptyList() : Gpu.start(c, home, panel);
         cmd.addAll(gpu);
         if (phone && gpu.isEmpty()) {
             // Drawn on the CPU, going Home from an app can abort backboardd ("found !=

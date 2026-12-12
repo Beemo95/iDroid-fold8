@@ -25,6 +25,13 @@ enum Device {
             new long[] {51588L, 2415919104L, 8388608000L},
             new long[] {14_487_942_246L, 7_641_786_443L, 1_500_000_000L, 10_000_000L, 300_000_000L},
             50_000_000_000L, 1170f / 2532f, 1170),
+    /** Experimental local-only V68AP installation; not yet boot-proven. */
+    DUO("iPhone19,4", "iPhone Duo (experimental)", "iOS", "27.2.1", "24B91034", "duo",
+            null, 13445557143L,
+            new String[] {"Firmware/all_flash/DeviceTree.v68ap.im4p", "141-28400-104.dmg.aea", "141-28898-100.dmg.aea", "BuildManifest.plist"},
+            new long[] {74522L, 2415919104L, 9529458688L, 879262L},
+            new long[] {17_000_000_000L, 8_000_000_000L, 1_500_000_000L, 10_000_000L, 300_000_000L},
+            60_000_000_000L, 1398f / 2034f, 1398),
     /** Apple Watch Series 9, 41 mm. Its firmware has no OS cryptex: the shared cache is on the System volume. */
     WATCH("Watch7,1", "Apple Watch Series 9", "watchOS", "27.2", "24S118", "watch",
             "https://updates.cdn-apple.com/2026FallFCS/fullrestores/142-48899/8300757E-0764-4393-ACB8-F3B486BF7D19/"
@@ -72,6 +79,7 @@ enum Device {
 
     /** What is downloaded, in all. */
     long downloadTotal() {
+        if (this == DUO) return ipswSize;
         long n = 0;
         for (long s : sizes) n += s;
         return n;
@@ -87,7 +95,7 @@ enum Device {
         if (subdirectory == null) return c.getFilesDir();
         File d = new File(c.getFilesDir(), subdirectory);
         d.mkdirs();
-        return d;
+        return this == DUO ? DuoInstallLayout.home(d) : d;
     }
 
     /**
@@ -97,7 +105,8 @@ enum Device {
     CharSequence words(CharSequence text) {
         if (this == PHONE || text == null) return text;
         android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(text);
-        String[][] swaps = {{PHONE.name, name}, {"iPhone", "Apple Watch"}, {PHONE.system, system}};
+        String[][] swaps = this == DUO ? new String[][] {{PHONE.name, name}}
+                : new String[][] {{PHONE.name, name}, {"iPhone", "Apple Watch"}, {PHONE.system, system}};
         for (String[] swap : swaps)
             for (int at = 0; (at = b.toString().indexOf(swap[0], at)) >= 0; at += swap[1].length())
                 b.replace(at, at + swap[0].length(), swap[1]);

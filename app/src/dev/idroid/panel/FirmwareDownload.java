@@ -146,12 +146,14 @@ final class FirmwareDownload {
     }
 
     static boolean downloaded(Context c) {
+        if (Device.current(c) == Device.DUO) return false; // whole local IPSW only
         for (String m : Device.current(c).members) if (!file(c, m).exists()) return false;
         return true;
     }
 
     /** How much is on the device: what the guide shows before a download starts again. */
     static long have(Context c) {
+        if (Device.current(c) == Device.DUO) return 0;
         long n = 0;
         for (String m : Device.current(c).members) {
             long size = sizeOf(c, m);

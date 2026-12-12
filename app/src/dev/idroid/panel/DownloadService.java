@@ -67,6 +67,11 @@ public final class DownloadService extends Service {
         }
         startForeground(NOTIFICATION, notification());
         if (running != null) return START_NOT_STICKY;
+        if (Device.current(this) == Device.DUO && (intent == null || intent.getData() == null)) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         final FirmwareDownload d = new FirmwareDownload(this);
         running = d;
         final Uri local = intent == null ? null : intent.getData();

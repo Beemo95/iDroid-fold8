@@ -232,6 +232,10 @@ public final class SetupActivity extends Activity {
 
     private void gpu() {
         title.setText(words(getText(R.string.gpu_title)));
+        if (Device.current(this) == Device.DUO) {
+            text(body, getString(R.string.duo_cpu_render), 16, WHITE);
+            return;
+        }
         text(body, getString(R.string.gpu_body), 16, WHITE);
         if (gpuFor != Device.current(this) && !probing) gpu = null;
         if (gpu == null) {
@@ -390,6 +394,13 @@ public final class SetupActivity extends Activity {
                 startActivityForResult(pick, 42);
             });
             text(body, getString(R.string.local_hint), 14, GREY);
+        }
+        if (device == Device.DUO) {
+            text(body, getString(R.string.duo_local_only), 15, AMBER);
+            if (!Setup.storageOkLocal(this))
+                text(body, getString(R.string.device_storage_low, Setup.bytes(Setup.freeStorage(this)),
+                        Setup.bytes(Setup.storageNeededLocal(this))), 15, RED);
+            return;
         }
         if (FirmwareDownload.downloaded(this)) {
             // Downloaded: made into the root on this device (FirmwareInstall), which takes minutes.
