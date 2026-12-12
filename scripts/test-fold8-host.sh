@@ -15,7 +15,7 @@ javac -Xlint:all -Werror -d "$OUT" \
 for test in DuoFrameStateTest DuoHingeStateTest FoldDisplayStateTest DuoGpuPolicyTest DuoInstallLayoutTest DiagnosticCommandTest; do
     java -cp "$OUT" "dev.idroid.panel.$test"
 done
-for test in duo_host_display duo_display_route duo_hinge duo_touch duo_gpu_mode duo_scanout duo_lr_compat duo_cssc duo_cache_text duo_macho duo_fixups; do
+for test in bsd_disk duo_host_display duo_display_route duo_hinge duo_touch duo_gpu_mode duo_scanout duo_lr_compat duo_cssc duo_cache_text duo_macho duo_fixups; do
     "${CXX_HOST:-c++}" -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
         -fsanitize=undefined -fno-sanitize-recover=all "tests/host/${test}_test.cpp" -o "$OUT/$test"
     "$OUT/$test"

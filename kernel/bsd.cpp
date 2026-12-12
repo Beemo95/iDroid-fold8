@@ -27,6 +27,7 @@
 
 #include "bsd_lock.h"
 #include "bsd_fd.h"
+#include "bsd_disk.h"
 #include "commpage.h"
 #include "hostlink.h"
 #include "iokit.h"
@@ -103,20 +104,7 @@ bool disk_node(const char* host_path, bool* raw, uint32_t* rdev, char* image) {
 
 // Is host_path an open disk image? Gives the disk's device number.
 bool host_path_is_disk(const char* host, uint32_t* rdev = nullptr) {
-  if (!host) return false;
-  char dir[path::kMax];
-  // path::root() is absolute and has no trailing slash; its parent holds disks/.
-  snprintf(dir, sizeof dir, "%s", path::root());
-  char* slash = strrchr(dir, '/');
-  if (!slash) return false;
-  snprintf(slash, sizeof dir - (slash - dir), "/disks/");
-  size_t dlen = strlen(dir);
-  if (strncmp(host, dir, dlen) != 0) return false;
-  bool raw;
-  uint32_t dev = 0;
-  iokit::disk_node(host + dlen, &raw, &dev);
-  if (rdev) *rdev = dev;
-  return true;
+  return bsd_disk::registered_image(host, path::root(), iokit::disk_node, rdev);
 }
 
 // Is fd an open disk (its image)? Gives the image's stat and the disk's device number.
@@ -126,7 +114,7 @@ bool fd_is_disk(int fd, struct stat* st, uint32_t* rdev = nullptr) {
   ssize_t n = readlink(proc, host, sizeof host - 1);
   if (n <= 0) return false;
   host[n] = 0;
-  return host_path_is_disk(host, rdev) && fstat(fd, st) == 0;
+  return host_path_is_disk(host, rdev) && fstat(fd, st) == 0 && S_ISREG(st->st_mode);
 }
 
 void disk_stat(struct stat* st, bool raw, uint32_t rdev) {
@@ -1453,6 +1441,19 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
           int fl = fcntl(fd, F_GETFL);
           if (fl < 0) return Sys::fail(d::err(errno));
           return host(fcntl(fd, F_SETFL, on ? fl | O_NONBLOCK : fl & ~O_NONBLOCK));
+        }
+        case bsd_disk::kFiodtype: {
+          struct stat img;
+          uint32_t dev = 0;
+          const bool disk = fd_is_disk(fd, &img, &dev);
+          const int err = bsd_disk::fiodtype(fd, a[2], disk, copy_out);
+          if (disk) {
+            ILOG(kLoad, "FIODTYPE fd=%d disk=%u:%u result=%s", fd, dev >> 24, dev & 0xffffffu,
+                 err ? "EFAULT" : "D_DISK");
+          } else {
+            ILOG(kLoad, "FIODTYPE fd=%d result=%s", fd, err == d::EBADF_ ? "EBADF" : "ENOTTY");
+          }
+          return err ? Sys::fail(err) : Sys::ok();
         }
         case 0x4004667fu:  // FIONREAD
           return host(ioctl(static_cast<int>(a[0]), 0x541B, gp<void>(a[2])));
