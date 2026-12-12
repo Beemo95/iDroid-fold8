@@ -39,7 +39,10 @@ int main() {
   assert(set.views().size() == 1 && set.views()[0].address() == base);
   assert(set.views()[0].init_prot() == 5 && read_word(set.views()[0].data()) == base+0x200);
   const auto* prior = set.views()[0].data();
-  assert(!set.prepare({plain,auth},base,end,nullptr,nullptr));
+  std::string detail;
+  assert(!set.prepare({plain,auth},base,end,nullptr,nullptr,&detail));
+  assert(detail.find("authenticated fixup needs signer")!=std::string::npos);
+  assert(detail.find("fixupVA=")!=std::string::npos);
   assert(set.views().size() == 1 && set.views()[0].data() == prior);
   assert(read_word(prior) == base+0x200);
   auto invalid = plain;

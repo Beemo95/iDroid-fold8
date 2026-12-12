@@ -210,8 +210,11 @@ bool prepare(const char* directory,duo_mapping::Set& out,Info& info,
     std::sort(code.begin(),code.end(),[](auto a,auto b){return a.addr<b.addr;});
   }
   duo_mapping::Set staged;
-  if (!staged.prepare(specs,next.base,next.end,signer,context))
-    return fail("private cache staging failed (mapping, slide or signer)");
+  std::string staging_error;
+  if (!staged.prepare(specs,next.base,next.end,signer,context,&staging_error)) {
+    error="private cache staging failed: "+staging_error;
+    return false;
+  }
   if(runtime_tls && !staged.rewrite_tls(code,next.tls_words))
     return fail("cache TLS rewriting failed");
   out=std::move(staged);

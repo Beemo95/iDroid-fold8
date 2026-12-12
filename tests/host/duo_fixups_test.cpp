@@ -67,8 +67,20 @@ int main() {
   assert(mapping == mapped);
   slide[8] = 2;
   assert(!relocate_mapping(mapping.data(),mapping.size(),slide.data(),27,base,base,end,nullptr,nullptr));
+  // value_add is independent of the shared-region boundary.
+  write_word(mapping.data(),0x300);
   write_word(slide.data()+16,base+8);
-  assert(!relocate_mapping(mapping.data(),mapping.size(),slide.data(),slide.size(),base,base,end,nullptr,nullptr));
-  assert(mapping == mapped);
+  Error detail;
+  assert(relocate_mapping(mapping.data(),mapping.size(),slide.data(),slide.size(),base,base,end,nullptr,nullptr,&detail));
+  assert(read_word(mapping.data())==base+0x308 && !detail.reason);
+  write_word(mapping.data(),0x300);
+  write_word(slide.data()+16,end-0x100);
+  const auto invalid=mapping;
+  assert(!relocate_mapping(mapping.data(),mapping.size(),slide.data(),slide.size(),base,base,end,nullptr,nullptr,&detail));
+  assert(mapping==invalid && detail.reason && detail.address==base && detail.raw==0x300 && detail.value_add==end-0x100);
+  write_word(mapping.data(),(uint64_t{1}<<63)|0x300);
+  write_word(slide.data()+16,base);
+  assert(!relocate_mapping(mapping.data(),mapping.size(),slide.data(),slide.size(),base,base,end,nullptr,nullptr,&detail));
+  assert(detail.reason && detail.address==base && detail.raw==((uint64_t{1}<<63)|0x300));
   std::puts("duo_fixups_test PASS");
 }
