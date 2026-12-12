@@ -23,6 +23,7 @@
 
 #include "commpage.h"
 #include "darwin.h"
+#include "duo_pac_policy.h"
 #include "ipc.h"
 #include "kevent.h"
 #include "loader.h"
@@ -47,6 +48,7 @@ namespace d = idroid::darwin;
 constexpr int kMaxProcs = 512;
 
 pid_t fork_guest() {
+  if (!duo_pac_policy::guest_thread_ok()) fatal("Duo PAC domain mismatch before fork");
   battery::before_fork();
   hostlink::battery_before_fork();
   hostlink::volume_before_fork();
@@ -55,6 +57,7 @@ pid_t fork_guest() {
   hostlink::volume_after_fork(child == 0);
   hostlink::battery_after_fork(child == 0);
   battery::after_fork(child == 0);
+  if (child == 0 && !duo_pac_policy::guest_thread_ok()) fatal("Duo PAC domain mismatch after fork");
   errno = saved_errno;
   return child;
 }
@@ -252,6 +255,7 @@ int task_of_pid(int32_t pid) {
 }
 
 void exec_image(const char* path_in, const char* const* argv_in, const char* const* envp_in) {
+  if (!duo_pac_policy::guest_thread_ok()) fatal("Duo PAC domain mismatch before guest exec");
   // Copy everything that may live in the old image first.
   char path_buf[1024];
   snprintf(path_buf, sizeof path_buf, "%s", path_in);

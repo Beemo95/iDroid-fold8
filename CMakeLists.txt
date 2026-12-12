@@ -21,6 +21,7 @@ add_executable(ikernel
   kernel/duo_placement.cpp
   kernel/duo_guest_placement.cpp
   kernel/duo_pac.cpp
+  kernel/duo_pac_policy.cpp
   kernel/duo_pac.S
   kernel/commpage.cpp
   kernel/path.cpp

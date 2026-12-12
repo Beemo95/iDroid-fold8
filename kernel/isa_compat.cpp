@@ -209,7 +209,8 @@ void init() {
   g_duo_cpa = strcmp(guest.machine, "iPhone19,4") == 0 && strcmp(guest.board, "V68AP") == 0;
   const unsigned long hwcap = getauxval(AT_HWCAP);
   g_jscvt = !(hwcap & HWCAP_JSCVT);
-  g_address_pac = !(hwcap & HWCAP_PACA);
+  // The legacy fallback treats address PAC as unsigned; never use it for V68AP.
+  g_address_pac = !g_duo_cpa && !(hwcap & HWCAP_PACA);
   g_generic_pac = !(hwcap & HWCAP_PACG);
   g_rcpc = !(hwcap & HWCAP_LRCPC);
   if (g_generic_pac && getrandom(g_generic_key.data(), sizeof g_generic_key, 0) != sizeof g_generic_key)

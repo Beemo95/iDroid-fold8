@@ -21,6 +21,7 @@
 #include "loader.h"
 #include "duo_loader.h"
 #include "duo_pac.h"
+#include "duo_pac_policy.h"
 #include "log.h"
 #include "path.h"
 #include "signals.h"
@@ -78,6 +79,11 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 
 int main(int argc, char** argv) {
   // Diagnostics only, before guest initialization or seccomp.
+  if (argc == 2 && !strcmp(argv[1], "--duo-pac-lifecycle-check")) {
+    const bool ok = duo_pac_policy::lifecycle_check();
+    printf("Duo native address PAC fork/thread domain: %s\n", ok ? "pass" : "not proven");
+    return ok ? 0 : 1;
+  }
   if (argc == 2 && !strcmp(argv[1], "--duo-pac-check")) {
     bool ok = duo_pac::available();
     printf("Native IA/DA PAC round trip: %s\n", ok ? "pass" : "not proven");

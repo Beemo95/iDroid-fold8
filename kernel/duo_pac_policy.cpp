@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "duo_pac_policy.h"
+#include <cerrno>
+#include <pthread.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#if defined(__aarch64__) && defined(__linux__)
+#include <sys/auxv.h>
+#include <sys/prctl.h>
+extern "C" uint64_t duo_sign_ia(uint64_t, uint64_t);
+extern "C" uint64_t duo_sign_ib(uint64_t, uint64_t);
+extern "C" uint64_t duo_sign_da(uint64_t, uint64_t);
+extern "C" uint64_t duo_sign_db(uint64_t, uint64_t);
+extern "C" uint64_t duo_auth_ia(uint64_t, uint64_t);
+extern "C" uint64_t duo_auth_ib(uint64_t, uint64_t);
+extern "C" uint64_t duo_auth_da(uint64_t, uint64_t);
+extern "C" uint64_t duo_auth_db(uint64_t, uint64_t);
+#endif
+
+namespace idroid::duo_pac_policy {
+namespace {
+Mode guest_mode = Mode::legacy;
+Domain guest_domain;
+}
+bool capture(Domain& out) {
+#if defined(__aarch64__) && defined(__linux__)
+  constexpr unsigned long hwcap_paca = 1ul << 30;
+  constexpr int get_enabled_keys = 61, required = 0xf;
+  if (!(getauxval(AT_HWCAP) & hwcap_paca)) return false;
+  const int keys = prctl(get_enabled_keys, 0ul, 0ul, 0ul, 0ul);
+  if (keys < 0 || (keys & required) != required) return false;
+  using Op = uint64_t (*)(uint64_t, uint64_t);
+  const Op sign[] = {duo_sign_ia, duo_sign_ib, duo_sign_da, duo_sign_db};
+  const Op auth[] = {duo_auth_ia, duo_auth_ib, duo_auth_da, duo_auth_db};
+  Domain candidate;
+  for (size_t k = 0; k < 4; ++k) {
+    bool changed = false;
+    for (size_t i = 0; i < 8; ++i) {
+      const uint64_t target = 0x180001000ull + 8*i;
+      const uint64_t modifier = 0x5a5a000180002000ull + 16*i;
+      const uint64_t signed_value = sign[k](target, modifier);
+      if (auth[k](signed_value, modifier) != target) return false;
+      changed |= signed_value != target;
+      candidate.signatures[k*8+i] = signed_value;
+    }
+    if (!changed) return false;
+  }
+  out = candidate;
+  return true;
+#else
+  (void)out;
+  return false;
+#endif
+}
+bool matches(const Domain& expected) {
+  Domain current;
+  return capture(current) && current == expected;
+}
+bool init_guest(const char* machine, const char* board) {
+  guest_mode = mode(machine, board);
+  if (guest_mode == Mode::legacy) return true;
+  if (guest_mode == Mode::native && capture(guest_domain)) return true;
+  guest_mode = Mode::invalid;
+  return false;
+}
+bool native_guest() { return guest_mode == Mode::native; }
+bool guest_thread_ok() {
+  return guest_mode == Mode::legacy || (guest_mode == Mode::native && matches(guest_domain));
+}
+bool lifecycle_check() {
+  Domain domain;
+  if (!capture(domain)) return false;
+  // Run before starting any worker threads; no key changes in parent or child.
+  const pid_t child = fork();
+  if (child < 0) return false;
+  if (!child) _exit(matches(domain) ? 0 : 1);
+  int status = 0;
+  pid_t got;
+  do { got = waitpid(child, &status, 0); } while (got < 0 && errno == EINTR);
+  if (got != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return false;
+  struct Check { const Domain* domain; bool ok = false; } check{&domain};
+  pthread_t worker;
+  if (pthread_create(&worker, nullptr, [](void* arg) -> void* {
+        auto& c = *static_cast<Check*>(arg);
+        c.ok = matches(*c.domain);
+        return nullptr;
+      }, &check) != 0) return false;
+  // On join failure the stack argument must remain alive. Terminate this diagnostic.
+  if (pthread_join(worker, nullptr) != 0) _exit(2);
+  return check.ok && matches(domain);
+}
+}

@@ -25,6 +25,8 @@
 #include <linux/futex.h>
 
 #include "commpage.h"
+#include "duo_pac_policy.h"
+#include "identity.h"
 #include "isa_compat.h"
 #include "kevent.h"
 #include "loader.h"
@@ -314,7 +316,9 @@ ThreadHost* thread_prepare() {
   // A processor without PAuth has no keys (its PAC instructions trap: isa_compat.cpp); one
   // with them cannot run the cache with its keys on, which needs the key-control prctl
   // (Linux 5.13, or a backport such as Android 5.10 GKI) to turn off.
-  if (prctl(60 /* PR_PAC_SET_ENABLED_KEYS */, 0xf, 0, 0, 0) != 0 && (getauxval(AT_HWCAP) & HWCAP_PACA))
+  if (duo_pac_policy::native_guest()) {
+    if (!duo_pac_policy::guest_thread_ok()) fatal("Duo guest thread PAC domain mismatch");
+  } else if (prctl(60 /* PR_PAC_SET_ENABLED_KEYS */, 0xf, 0, 0, 0) != 0 && (getauxval(AT_HWCAP) & HWCAP_PACA))
     fatal("the processor has pointer authentication, and its keys cannot be turned off "
           "(PR_PAC_SET_ENABLED_KEYS needs Linux 5.13 or later, or a kernel with the backport)");
   return th;
@@ -681,6 +685,9 @@ void probes_arm() {
 }
 
 void install_signal_handlers() {
+  const auto& guest = identity::get();
+  if (!duo_pac_policy::init_guest(guest.machine, guest.board))
+    fatal("Duo identity mismatch or native address PAC domain unavailable");
   isa_compat::init();
   struct sigaction sa{};
   sa.sa_sigaction = reinterpret_cast<void (*)(int, siginfo_t*, void*)>(idroid_signal_entry);
