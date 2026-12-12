@@ -10,7 +10,7 @@ name: APK
 
 on:
   push:
-    branches: [main, fold8/dev]
+    branches: [main, fold8/dev, fold8/merge-v0.6]
     tags: ['v*']
     paths-ignore: ['site/**', '**/*.md', '.github/workflows/site.yml', '.github/workflows/issues.yml', '.github/workflows/pr-review.yml', '.github/workflows/docker.yml', '.github/ISSUE_TEMPLATE/**', '.github/scripts/**', '.github/prompts/**']
   pull_request:
@@ -50,7 +50,7 @@ jobs:
           mkdir -p build
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-          elif [[ "$GITHUB_REF" == refs/tags/* || "$GITHUB_REF" == refs/heads/fold8/dev ]]; then
+          elif [[ "$GITHUB_REF" == refs/tags/* || "$GITHUB_REF" == refs/heads/fold8/dev || "$GITHUB_REF" == refs/heads/fold8/merge-v0.6 ]]; then
             echo "::error::A release or Fold8 development APK requires a persistent ANDROID_KEYSTORE secret. Refusing to generate a per-run key."; exit 1
           else
             echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
@@ -156,8 +156,8 @@ jobs:
         run: |
           set -o pipefail
           # Forks may have no release tags; use an explicit development version.
-          if [[ "$GITHUB_REF" == refs/heads/fold8/dev ]]; then
-            export VERSION_NAME="0.0-fold8-$(git rev-parse --short HEAD)"
+          if [[ "$GITHUB_REF" == refs/heads/fold8/dev || "$GITHUB_REF" == refs/heads/fold8/merge-v0.6 ]]; then
+            export VERSION_NAME="0.6-fold8-$(git rev-parse --short HEAD)"
           fi
           scripts/build-apk.sh | tee build/apk.log
           # Missing components remain fatal; version fallback warnings are not components.
