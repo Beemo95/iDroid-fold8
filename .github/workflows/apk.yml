@@ -5,7 +5,7 @@
 #
 # Signing: the repository secret ANDROID_KEYSTORE (build/debug.keystore, base64) signs with the
 # project's key, so a build installs over the last one. Without it (pull requests from forks)
-# a key made for the run signs it; a tag will not be released that way.
+# a key made for the run signs it; tags and fold8/dev require the persistent key.
 name: APK
 
 on:
@@ -42,6 +42,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # all of the history and its tags: the app's version (scripts/build-apk.sh)
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          mkdir -p build
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 --decode > build/debug.keystore
+          elif [[ "$GITHUB_REF" == refs/tags/* || "$GITHUB_REF" == refs/heads/fold8/dev ]]; then
+            echo "::error::A release or Fold8 development APK requires a persistent ANDROID_KEYSTORE secret. Refusing to generate a per-run key."; exit 1
+          else
+            echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
+          fi
 
       - name: Toolchains
         run: |
@@ -138,19 +151,6 @@ jobs:
           python3 -m pip install --user --break-system-packages mako packaging pyyaml
           PATH="$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH" scripts/build-gpu.sh driver
 
-      - name: Signing key
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-        run: |
-          mkdir -p build
-          if [ -n "$KEYSTORE" ]; then
-            echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "::error::a release needs the project's key (secret ANDROID_KEYSTORE)"; exit 1
-          else
-            echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
-          fi
-
       - name: APK
         run: |
           set -o pipefail
@@ -163,7 +163,7 @@ jobs:
           if grep -E '^build-apk.sh: no (build/|Go:)' build/apk.log; then exit 1; fi
           test -s build/apk/idroid.apk
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          "$BT/apksigner" verify --verbose build/apk/idroid.apk
+          "$BT/apksigner" verify --verbose --print-certs build/apk/idroid.apk
           NAME=iDroid-${GITHUB_REF_NAME//\//-}
           [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"

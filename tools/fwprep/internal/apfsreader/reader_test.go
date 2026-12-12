@@ -435,8 +435,13 @@ func TestReaderHeaderlessNodes(t *testing.T) {
 		if err == nil {
 			_, err = fs.ReadDirID(types.ROOT_DIR_INO_NUM)
 		}
-		if !errContains(err, "checksum mismatch") {
-			t.Fatalf("header-less node in %s: error = %v, want checksum mismatch", name, err)
+		want := "checksum mismatch"
+		if name == "a volume that is not sealed" {
+			// The hardened reader rejects the inconsistent hashed child before loading it.
+			want = "invalid sealed child"
+		}
+		if !errContains(err, want) {
+			t.Fatalf("header-less node in %s: error = %v, want %s", name, err, want)
 		}
 	}
 }
