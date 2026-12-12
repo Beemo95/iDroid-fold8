@@ -36,6 +36,8 @@ func main() {
 		err = install(os.Args[2:])
 	case "duo-stage":
 		err = duoStage(os.Args[2:])
+	case "duo-prepare-root":
+		err = duoPrepareRoot(os.Args[2:])
 	case "duo-inspect":
 		if len(os.Args) != 3 { usage() }
 		err = inspectDuoCache(os.Args[2])
@@ -68,6 +70,7 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage: fwprep install -firmware DIR -root DIR -ikernel PATH [-device MODEL]
        fwprep duo-stage -ipsw FILE -out NEW_DIR
+       fwprep duo-prepare-root -ipsw FILE -out NEW_DIR
        fwprep duo-inspect CACHE_DIR
        fwprep ls IMAGE [PATH]
        fwprep extract IMAGE DEST [PATH]
