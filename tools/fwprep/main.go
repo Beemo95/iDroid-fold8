@@ -34,6 +34,8 @@ func main() {
 	switch os.Args[1] {
 	case "install":
 		err = install(os.Args[2:])
+	case "duo-stage":
+		err = duoStage(os.Args[2:])
 	case "ls":
 		err = ls(os.Args[2:])
 	case "extract":
@@ -62,6 +64,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage: fwprep install -firmware DIR -root DIR -ikernel PATH [-device MODEL]
+       fwprep duo-stage -ipsw FILE -out NEW_DIR
        fwprep ls IMAGE [PATH]
        fwprep extract IMAGE DEST [PATH]
        fwprep decrypt IMAGE.aea OUT

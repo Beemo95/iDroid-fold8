@@ -75,6 +75,8 @@ T rd(const uint8_t* p) {
 bool is_cache_file(const char* name) {
   static const char kPrefix[] = "dyld_shared_cache_arm64e";
   if (strncmp(name, kPrefix, sizeof kPrefix - 1) != 0) return false;
+  // A legacy cache must never map arm64e_x1 companions into its address space.
+  if (name[sizeof kPrefix - 1] != '\0' && name[sizeof kPrefix - 1] != '.') return false;
   const char* dot = strrchr(name, '.');
   if (!dot) return true;
   return strcmp(dot, ".atlas") != 0 && strcmp(dot, ".symbols") != 0 &&
@@ -572,6 +574,9 @@ const char* shared_cache_dir() {
 }
 
 void map_shared_cache(const char* guest_dir) {
+  if (strcmp(identity::get().machine, "iPhone19,4") == 0 ||
+      strcmp(identity::get().board, "V68AP") == 0)
+    fatal("V68AP requires the experimental arm64e_x1 loader; this build cannot boot it");
   g_nknown = 0;
   g_cache = SharedCache{};
   g_nwr_files = 0;

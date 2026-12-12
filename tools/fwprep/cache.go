@@ -628,6 +628,7 @@ func hostHWCap(bit uint64) bool {
 // prepareCache prepares the cache files in dir in place and deletes what the device has no
 // use for (the symbols, the atlas).
 func prepareCache(dir string, o Options, progress func(done, total int)) error {
+	if err := requireLegacyCache(dir); err != nil { return err }
 	selectCodePatches(dir)
 	all, err := filepath.Glob(filepath.Join(dir, "dyld_shared_cache_arm64e*"))
 	if err != nil {
@@ -636,13 +637,14 @@ func prepareCache(dir string, o Options, progress func(done, total int)) error {
 	sort.Strings(all)
 	var files []string
 	for _, p := range all {
+		if !cacheFamily(filepath.Base(p), legacyCacheBase) { continue }
 		switch filepath.Ext(p) {
 		case ".atlas", ".symbols", ".map":
 			if err := os.Remove(p); err != nil {
 				return err
 			}
 		default:
-			files = append(files, p)
+			if cacheFileName.MatchString(filepath.Base(p)) { files = append(files, p) }
 		}
 	}
 	// The files are independent of each other: `workers` at once.
@@ -733,6 +735,7 @@ func mapFile(path string, fn func(b []byte) error) error {
 
 // patchCache makes the code patches alone, in a prepared cache: for a patch added since.
 func patchCache(dir string) error {
+	if err := requireLegacyCache(dir); err != nil { return err }
 	selectCodePatches(dir)
 	all, err := filepath.Glob(filepath.Join(dir, "dyld_shared_cache_arm64e*"))
 	if err != nil {
@@ -790,6 +793,7 @@ func refreshWatchCachePatches(root string) error {
 var cacheFileName = regexp.MustCompile(`^dyld_shared_cache_arm64e(\.[0-9]+(\.dyld[a-z]+)?)?$`)
 
 func cloneCache(src, dir string) error {
+	if err := requireLegacyCache(src); err != nil { return err }
 	all, err := filepath.Glob(filepath.Join(src, "dyld_shared_cache_arm64e*"))
 	if err != nil {
 		return err

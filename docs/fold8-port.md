@@ -25,6 +25,13 @@ rm -r "$out"
 
 Device checks (not yet performed): stock phone and Watch boot; native cover/inner fresh boot; GPU and CPU frame sizes; touch at edges; folding with a running guest without reboot; restore stock. Validate actual Galaxy device model, CPU instruction availability and Vulkan driver before implementing V68AP. Do not claim Duo support until iPhone19,4 identity and SpringBoard are both verified on-device.
 
-## Next implementation
+## Duo bring-up plan (dependency order)
 
-Adapt the Duo reference's device profile, dual framebuffer/HID protocol and shared panel state onto the current upstream, addressing V68AP arm64e_x1 instructions, QuartzCore, independent display services and GPU presentation. Keep experimental firmware in a separate guest root/data volume. No bypass of firmware validation gates.
+Reference: [Duo fork at 6997d45](https://github.com/xhaozhuo-eng/fk-iPhoneDuo/tree/6997d45dac7ac1cc825ef283a22fdebb257e7262), especially docs/11, docs/13, docs/15, docs/19 and the actual profile and candidate words. That branch has no verified Duo boot; its pinned patchSets is empty. Do not copy its old loader or software PAC implementation blindly.
+
+1. **Raw inputs:** `fwprep duo-stage -ipsw FILE -out NEW_DIR` validates archive size, member sizes, BuildManifest and V68 device-tree identity, extracts the OS cryptex cache into a separate non-bootable inspection directory and checks the reference UUID and original QuartzCore words, including the software-renderer landing site. No guest data volume or firmware patches. Actual IPSW extraction and device-tree interpretation need validation against the real archive; this command is not enabled in the app.
+2. **Cache and ISA:** separate x1 family mapping and slide handling from legacy. Legacy preparation and loader must not touch x1. Measure actual host instruction support and inspect SIGILL; implement only semantically verified CPA/PAuth_LR instructions. Do not promote the reference QuartzCore candidate into production until runtime validation.
+3. **Identity and boot:** add per-model device tree registry and independent firmware/data root, prepare a CPU-rendered minimal Duo boot, verify iPhone19,4 / 24B91034 and launchd, then backboardd/SpringBoard. Preserve phone/Watch support. Do not expose unsupported guest in launcher.
+4. **GPU and folding:** implement independent disp0/dispsec framebuffer states and notifications, then connect host display transitions and hinge events to the guest. Verify GPU driver, both displays, touch mapping and no guest restart on SM-F971N.
+
+No Apple firmware is committed. Do not bypass firmware validation or report a boot from static inspection alone.
