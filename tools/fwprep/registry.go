@@ -460,6 +460,12 @@ func buildRegistry(dt *dtNode, camera bool) *regNode {
 	// finished digitizer events is what the host's touches amount to. Buttons: the side
 	// and volume buttons, keys of the consumer page.
 	services = append(services, hidService(id, "touchscreen", "Touchscreen", 0x0D, 0x04, vDict{{"DisplayIntegrated", vBool(true)}}))
+	if deviceDuo {
+		// Separate service and sender ID for the secondary digitizer. No guessed Apple
+		// display association property: native guest routing must be verified.
+		services = append(services, hidService(id, "touchscreen-inner", "Inner Touchscreen", 0x0D, 0x04,
+			vDict{{"DisplayIntegrated", vBool(true)}, {"LocationID", vNum(1)}}))
+	}
 	services = append(services, hidService(id, "buttons", "Buttons", 0x0C, 0x01, nil))
 	if deviceDuo {
 		// Experimental project-specific vendor event, not a verified native Apple hinge ABI.
@@ -845,11 +851,58 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// Refresh only a prepared Duo root, preserving identity and disks. Refuse an
+// unknown/newer stamp, a non-Duo tree, or symlinked registry paths.
+func refreshDuoRegistry(root string) (bool, error) {
+	dir, err := duoDirectory(root, registryDir, false)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range []string{identityFile, registryTree, registryFile, registryStamp} {
+		if _, err := duoRegular(root, filepath.Join(registryDir, name)); err != nil {
+			return false, err
+		}
+	}
+	stamp, err := os.ReadFile(filepath.Join(dir, registryStamp))
+	if err != nil {
+		return false, err
+	}
+	dt, _, err := readDeviceTree(filepath.Join(dir, registryTree))
+	if err != nil {
+		return false, err
+	}
+	m, _ := dt.prop("model")
+	b, _ := dt.prop("compatible")
+	duo, err := duoRegistrySelection(cstr(m), cstr(b))
+	if err != nil || !duo {
+		return false, fmt.Errorf("not a V68 Duo registry tree: %q / %q", cstr(m), cstr(b))
+	}
+	switch string(stamp) {
+	case duoRegistryVersion:
+		return false, nil
+	case "v68-1\n", "v68-2\n", "v68-3\n":
+		return true, writeRegistryAndStamp(dir, nodeValue(buildRegistry(dt, false)), duoRegistryVersion)
+	default:
+		return false, fmt.Errorf("unsupported Duo registry version %q", stamp)
+	}
+}
+
 func registryCmd(args []string) error {
 	fl := flag.NewFlagSet("registry", flag.ExitOnError)
 	root := fl.String("root", "", "the root whose registry to make again if an older fwprep made it")
 	camera := fl.Bool("camera", false, "include the experimental D27 camera and preview scaler in an output registry")
+	duo := fl.Bool("duo", false, "refresh a prepared V68 root from its retained device tree only")
 	fl.Parse(args)
+	if *duo {
+		if *root == "" || *camera || fl.NArg() != 0 {
+			return fmt.Errorf("registry -duo requires -root DIR only")
+		}
+		made, err := refreshDuoRegistry(*root)
+		if err == nil && made {
+			fmt.Println("Duo registry: made again")
+		}
+		return err
+	}
 	if *root != "" {
 		if *camera || fl.NArg() > 1 {
 			usage()

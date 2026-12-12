@@ -24,6 +24,7 @@ final class PanelLink {
     private static final int DUO_POWER = 0x32504449; // IDP2
     static final int POWER = 0x57504449;  // 'IDPW': also the first thing a server sends
     private static final int TOUCH = 0x43544449;  // 'IDTC'
+    private static final int DUO_TOUCH = 0x32544449; // IDT2
     private static final int KEY = 0x594B4449;    // 'IDKY'
     private static final int WHEEL = 0x52434449;  // 'IDCR'
     private static final int TIME = 0x4D544449;   // 'IDTM'
@@ -114,7 +115,10 @@ final class PanelLink {
             touchTime = nanos;
             send(packet(TIME).putLong(nanos).putLong(0));
         }
-        send(packet(TOUCH).putInt(finger).putInt(phase).putFloat(x).putFloat(y));
+        if (Device.current(context) == Device.DUO && hostDisplay != null) {
+            int panel = hostDisplay.candidate == 2 ? 1 : 0;
+            send(packet(DUO_TOUCH).putInt((panel << 8) | finger).putInt(phase).putFloat(x).putFloat(y));
+        } else send(packet(TOUCH).putInt(finger).putInt(phase).putFloat(x).putFloat(y));
     }
 
     /** A motion sensor's sample (MotionSensors), taken at `nanos` of the monotonic clock. */

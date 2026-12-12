@@ -22,7 +22,7 @@ public final class DuoFrameStateTest {
         require(!DuoFrameState.validSize(0, 0, 0));
         require(s.accepts(0) && s.touchAllowed());
         require(s.select(2) && s.accepts(1) && !s.visible() && !s.touchAllowed());
-        require(!s.accepts(0) && s.frame() && s.visible() && !s.touchAllowed());
+        require(!s.accepts(0) && s.frame() && s.visible() && s.touchAllowed());
         require(s.select(0) && !s.visible() && s.accepts(0));
         require(!s.select(1) && s.accepts(0));
         require(s.frame() && s.touchAllowed());

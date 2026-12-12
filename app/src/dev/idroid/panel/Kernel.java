@@ -76,7 +76,17 @@ final class Kernel {
         cmd.add("--battery-socket");
         cmd.add(BatteryLink.socketPath(c).getPath());
         // Duo has its own prepared registry and unmodified first-boot jobs.
-        if (!duo) GuestFiles.install(c, new File(home, "root"));
+        if (duo) {
+            if (!refreshDuoRegistry(c, home)) {
+                // Replace stale boot logs with a precise preboot failure marker.
+                try (java.io.FileWriter out = new java.io.FileWriter(new File(home, "ikernel.log"))) {
+                    out.write("Duo registry refresh failed; see duo-registry-refresh.log\n");
+                } catch (IOException e) {
+                    Log.e(TAG, "cannot record registry refresh failure", e);
+                }
+                return State.FAILED;
+            }
+        } else GuestFiles.install(c, new File(home, "root"));
         // Hardware rendering, where the GPU's host starts.
         boolean phone = Device.current(c) == Device.PHONE;
         PanelGeometry panel = PanelConfig.forBoot(c);
@@ -121,6 +131,30 @@ final class Kernel {
             Log.e(TAG, "cannot start ikernel", e);
             return State.FAILED;
         }
+    }
+
+    /** Before a new boot only. No reinstallation, firmware extraction or disk formatting. */
+    private static boolean refreshDuoRegistry(Context c, File home) {
+        File log = new File(home, "duo-registry-refresh.log");
+        Process refresh = null;
+        try {
+            refresh = new ProcessBuilder(c.getApplicationInfo().nativeLibraryDir + "/libfwprep.so",
+                    "registry", "-duo", "-root", new File(home, "root").getPath())
+                    .directory(home).redirectErrorStream(true).redirectOutput(log).start();
+            if (!refresh.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)) {
+                refresh.destroyForcibly();
+                throw new IOException("Duo registry refresh timed out");
+            }
+            if (refresh.exitValue() != 0) throw new IOException("Duo registry refresh exit " + refresh.exitValue());
+            return true;
+        } catch (InterruptedException e) {
+            if (refresh != null) refresh.destroyForcibly();
+            Thread.currentThread().interrupt();
+            Log.e(TAG, "Duo registry refresh interrupted", e);
+        } catch (IOException e) {
+            Log.e(TAG, "Duo registry refresh failed; see " + log, e);
+        }
+        return false;
     }
 
     /**
@@ -175,6 +209,7 @@ final class Kernel {
                 if (line.isEmpty()) continue;
                 if (duo && (line.contains("Duo experimental boot:") || line.contains("Duo exec:") ||
                         line.contains("Duo exec cache:") || line.contains("Duo identity mismatch") ||
+                        line.contains("Duo registry refresh failed") ||
                         line.contains("unsupported/trapped PAuth_LR"))) return shorten(line);
                 if (!(line.contains("guest breakpoint") || line.contains("exits, status")
                         || line.contains("panic") || line.contains("abort")))

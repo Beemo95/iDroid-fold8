@@ -15,7 +15,7 @@ final class DuoFrameState {
     }
 
     boolean accepts(int panel) { return selected == panel; }
-    boolean touchAllowed() { return selected == 0 && visible(); }
+    boolean touchAllowed() { return visible(); }
 
     // Caller serializes connection and frame events with the panel lock.
     void connection(boolean on) {

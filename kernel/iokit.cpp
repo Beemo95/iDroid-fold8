@@ -1357,7 +1357,8 @@ duo_hinge::Sample g_hinge; // protected by g_hid_lock, local to panel server pro
 unsigned g_hinge_panel = 0;
 int g_hinge_source = -1;
 bool g_ringer_on = true;         // the switch's position: at ring until the host says otherwise
-struct { bool down, from_edge; int source; float x, y; } g_fingers[5];
+struct Finger { bool down, from_edge; int source; float x, y; };
+Finger g_fingers[2][5] = {}; // independent contact collections
 
 // The service of a node (made on first use), or of a usage page. Lock held.
 HidService* hid_service(int node) {
@@ -1374,6 +1375,17 @@ HidService* hid_service(int node) {
 HidService* hid_service_for(uint32_t page, uint32_t usage) {
   for (auto& h : g_hid)
     if (h.usage_page == page && h.usage == usage) return &h;
+  return nullptr;
+}
+
+// Never fall back to the cover for a secondary touch. Registry names are
+// project-local; whether the guest associates these services with its displays is unverified.
+HidService* digitizer_for(unsigned panel) {
+  if (panel > 1) return nullptr;
+  for (auto& h : g_hid) {
+    if (h.usage_page == kUsagePageDigitizer && h.usage == kUsageTouchScreen &&
+        g_nodes[h.node].name == (panel ? "touchscreen-inner" : "touchscreen")) return &h;
+  }
   return nullptr;
 }
 
@@ -1506,9 +1518,10 @@ constexpr uint32_t kHidOptAbsolute = 1;
 
 // A touch becomes what a digitizer driver reports: a hand event (the collection) with one
 // finger event per contact.
-void touch_from_host(HidService& d, uint32_t finger, uint32_t phase, float x, float y, uint64_t time_ns) {
-  if (finger >= 5 || phase > 3) return;
-  auto& f = g_fingers[finger];
+void touch_from_host(HidService& d, unsigned panel, uint32_t finger, uint32_t phase, float x, float y, uint64_t time_ns) {
+  if (panel > 1 || finger >= 5 || phase > 3) return;
+  auto& fingers = g_fingers[panel];
+  auto& f = fingers[finger];
   if ((phase == 0) == f.down) return;  // a second down, or a move or up with no contact
   f.x = x < 0 ? 0 : x > 1 ? 1 : x;
   f.y = y < 0 ? 0 : y > 1 ? 1 : y;
@@ -1520,7 +1533,20 @@ void touch_from_host(HidService& d, uint32_t finger, uint32_t phase, float x, fl
   // A contact that begins at the rim of the sensor is a finger coming in over the edge
   // of the glass; the sensor says so, and edge swipes (Home, Control Center, back) are
   // only recognized for touches that began that way. 2 mm of the panel count as the rim.
-  const float kRimX = 2.0f / 25.4f * kPanelPpi / kPanelWidth, kRimY = 2.0f / 25.4f * kPanelPpi / kPanelHeight;
+  uint32_t width = panel ? 1878 : kPanelWidth, height = panel ? 2670 : kPanelHeight;
+  const uint32_t ppi = panel ? 430 : kPanelPpi;
+  const auto& guest = identity::get();
+  if (!strcmp(guest.machine, "iPhone19,4") && !strcmp(guest.board, "V68AP")) {
+    // Coordinates follow the actual presented bitmap; no speculative rotation of
+    // Apple's private digitizer coordinate system.
+    auto& front = g_front[panel];
+    std::lock_guard<std::mutex> hold(front.lock);
+    if (front.picture.width && front.picture.height) {
+      width = front.picture.width;
+      height = front.picture.height;
+    }
+  }
+  const float kRimX = 2.0f / 25.4f * ppi / width, kRimY = 2.0f / 25.4f * ppi / height;
   // The sensor keeps saying so for every report of that contact, to its lift: UIKit's edge pan
   // recognizers read the flag from each sample, and one that needs some travel before it
   // begins (the Home gesture from the bottom edge) fails on moves without it.
@@ -1528,7 +1554,7 @@ void touch_from_host(HidService& d, uint32_t finger, uint32_t phase, float x, fl
   if (phase == 3) change |= kCancel;
   if (f.from_edge) change |= kFromEdgeTip;
   bool any = false;
-  for (auto& g : g_fingers) any |= g.down;
+  for (auto& g : fingers) any |= g.down;
 
   struct Element {
     HidEventHeader h;
@@ -1551,7 +1577,7 @@ void touch_from_host(HidService& d, uint32_t finger, uint32_t phase, float x, fl
   hand.event_mask = change & ~kFromEdgeTip;
   uint32_t n = 1;
   for (uint32_t k = 0; k < 5; ++k) {
-    auto& g = g_fingers[k];
+    auto& g = fingers[k];
     bool changed = k == finger;
     if (!g.down && !changed) continue;
     HidDigitizerEventData e{};
@@ -1830,23 +1856,27 @@ void input_from_host(const hostlink::Input& in) {
     g_hinge_source = -1;
   }
   if (in.kind == hostlink::Input::kTouch || in.kind == hostlink::Input::kDisconnected) {
-    HidService* d = hid_service_for(kUsagePageDigitizer, kUsageTouchScreen);
-    if (!d) return;
     if (in.kind == hostlink::Input::kDisconnected) {
-      for (uint32_t i = 0; i < 5; ++i) {
-        auto& f = g_fingers[i];
-        if (f.down && f.source == in.source) touch_from_host(*d, i, 3, f.x, f.y, 0);
+      for (unsigned panel = 0; panel < 2; ++panel) {
+        HidService* d = digitizer_for(panel);
+        for (uint32_t i = 0; i < 5; ++i) {
+          auto& f = g_fingers[panel][i];
+          if (!f.down || f.source != in.source) continue;
+          if (d) touch_from_host(*d, panel, i, 3, f.x, f.y, 0);
+          else f = {};
+        }
       }
       return;
     }
-    if (in.a >= 5) return;
-    auto& f = g_fingers[in.a];
+    if (in.panel > 1 || in.a >= 5 || in.b > 3) return;
+    HidService* d = digitizer_for(in.panel);
+    if (!d || !d->queue || !d->notify_port) return;
+    auto& f = g_fingers[in.panel][in.a];
     if (in.b == 0) {
-      // A new panel may already be taking input while the old connection is closing.
-      if (f.down) touch_from_host(*d, in.a, 3, f.x, f.y, in.time_ns);
+      if (f.down) touch_from_host(*d, in.panel, in.a, 3, f.x, f.y, in.time_ns);
       f.source = in.source;
     } else if (f.source != in.source) return;
-    touch_from_host(*d, in.a, in.b, in.x, in.y, in.time_ns);
+    touch_from_host(*d, in.panel, in.a, in.b, in.x, in.y, in.time_ns);
   } else if (in.kind == hostlink::Input::kKey && in.a == (kUsagePageTelephony << 16 | kUsageRinger)) {
     g_ringer_on = in.b != 0;
     if (HidService* d = hid_service_for(kUsagePageTelephony, kUsageTelephonyPhone)) enqueue_key(*d, kUsagePageTelephony, kUsageRinger, g_ringer_on);

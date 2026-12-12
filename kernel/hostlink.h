@@ -81,6 +81,7 @@ inline constexpr int kSensors = 5;
 struct Input {
   enum Kind : uint32_t { kTouch, kKey, kDisconnected, kWheel, kSensor, kDeviceMotion, kHinge } kind;
   int source;  // panel connection that owns the contact until lift or disconnect
+  unsigned panel; // touch: 0 cover/legacy, 1 inner
   uint32_t a, b;  // touch: finger, phase; key: usage page << 16 | usage, down; sensor: Sensor
   float x, y, z;  // touch: x, y; wheel: y, how far; sensor: x, y, z
   float motion[10];  // device motion: attitude x, y, z, w, rotation rate, user acceleration

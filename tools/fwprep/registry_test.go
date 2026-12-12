@@ -314,3 +314,24 @@ func TestFramebufferServicesByDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestDuoDigitizerServices(t *testing.T) {
+	for _, model := range []string{duoDevice, "iPhone14,7", "Watch7,1"} {
+		dt := &dtNode{props: []dtProp{{name: "model", value: []byte(model + "\x00")}}}
+		got := map[string]uint64{}
+		var visit func(*regNode)
+		visit = func(n *regNode) {
+			if n.class == "IOHIDEventDriver" && (n.name == "touchscreen" || n.name == "touchscreen-inner") {
+				got[n.name] = n.id
+			}
+			for _, child := range n.children { visit(child) }
+		}
+		visit(buildRegistry(dt, false))
+		want := 1
+		if model == duoDevice { want = 2 }
+		if len(got) != want || got["touchscreen"] == 0 ||
+			(want == 2 && (got["touchscreen-inner"] == 0 || got["touchscreen"] == got["touchscreen-inner"])) {
+			t.Fatalf("%s: digitizers %v", model, got)
+		}
+	}
+}

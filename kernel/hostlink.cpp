@@ -6,6 +6,7 @@
 #include "duo_host_display.h"
 #include "duo_display_route.h"
 #include "duo_hinge.h"
+#include "duo_touch.h"
 #include "identity.h"
 
 #include <arpa/inet.h>
@@ -117,14 +118,20 @@ void* touch_main(void* arg) {
     memcpy(w, pkt + 4, 16);
     Input in{};
     in.source = fd;
-    if (magic == kTouchMagic) {
-      // Native secondary digitizer routing is not implemented yet. Allow cancels.
-      if (client->route.panel == duo_display_route::kInner && w[1] != 3) continue;
+    if (magic == kTouchMagic || magic == duo_touch::kMagic) {
+      const bool tagged = magic == duo_touch::kMagic;
+      if (tagged && !client->route.tagged) continue;
+      // Legacy messages can address only the cover. Explicit panel tags prevent a
+      // queued touch for one panel being delivered to the other after a switch.
+      unsigned panel, finger;
+      if (!duo_touch::decode(w[0], tagged, client->route.panel, panel, finger) || w[1] > 3) continue;
       in.kind = Input::kTouch;
-      in.a = w[0];
+      in.panel = panel;
+      in.a = finger;
       in.b = w[1];
       memcpy(&in.x, &w[2], 4);
       memcpy(&in.y, &w[3], 4);
+      if (!duo_touch::valid_coordinates(in.x, in.y)) continue;
       in.time_ns = at;
     } else if (magic == kTimeMagic) {
       memcpy(&at, &w[0], 8);

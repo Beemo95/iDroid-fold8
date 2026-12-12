@@ -91,6 +91,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final Object lock = new Object();
     private final boolean duo;
     private final DuoFrameState duoFrame = new DuoFrameState();
+    private boolean duoLayoutReady; // protected by lock; no touches before matching geometry
     private Bitmap frame;              // guarded by lock
     private boolean surfaceReady;      // guarded by lock
     private volatile boolean panelOn = true;
@@ -286,6 +287,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (!duo) return;
         synchronized (lock) {
             if (!duoFrame.select(candidate)) return;
+            duoLayoutReady = false;
             frame = null;
             panelOn = false;
         }
@@ -630,12 +632,17 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     public void onFrame(PanelLink source, int panel, int width, int height, ByteBuffer pixels) {
         boolean resized = false;
         boolean firstDuoFrame = false;
+        Bitmap newGeometry = null;
         synchronized (lock) {
             if (link != source || !connected || (duo && !duoFrame.accepts(panel)) ||
                     !DuoFrameState.validSize(width, height, pixels.remaining())) return;
             if (frame == null || frame.getWidth() != width || frame.getHeight() != height) {
                 frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
                 resized = true;
+                if (duo) {
+                    duoLayoutReady = false;
+                    newGeometry = frame;
+                }
             }
             frame.copyPixelsFromBuffer(pixels);
             ++linkFrames;
@@ -643,7 +650,25 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         }
         if (firstDuoFrame)
             android.util.Log.i("iDroid", "Duo first panel scanout " + width + "x" + height + "; Home Screen not verified");
-        if (resized) layoutScreen(getWidth(), getHeight());
+        if (resized) {
+            // Invalidate contacts that began under the old framebuffer geometry.
+            // Keep cancellation on the UI thread where pointer slots are owned.
+            if (duo) {
+                final Bitmap expected = newGeometry;
+                post(() -> {
+                    synchronized (lock) {
+                        if (frame != expected) return;
+                    }
+                    cancelHostTouches();
+                    layoutScreen(getWidth(), getHeight());
+                    synchronized (lock) {
+                        duoLayoutReady = frame == expected && getWidth() > 0 && getHeight() > 0;
+                    }
+                    draw();
+                    refreshGestureExclusion();
+                });
+            } else layoutScreen(getWidth(), getHeight());
+        }
         draw();
         if (firstDuoFrame) post(this::keepMoving);
     }
@@ -699,6 +724,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             connected = isConnected;
             if (duo) {
                 duoFrame.connection(isConnected);
+                duoLayoutReady = false;
                 frame = null; // no stale image can make a reconnect look ready
                 if (!isConnected) {
                     waking = false;
@@ -780,6 +806,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private void send(long nanos, int finger, int phase, float px, float py) {
         float x, y;
         synchronized (lock) {
+            if (screen.width() <= 0 || screen.height() <= 0) return;
             x = (px - screen.left) / screen.width();
             y = (py - screen.top) / screen.height();
         }
@@ -866,7 +893,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     boolean showsIos() {
         if (link == null || !panelOn || waking) return false;
         synchronized (lock) {
-            return !failed && connected && splashStart == 0 && (!duo || duoFrame.touchAllowed());
+            return !failed && connected && splashStart == 0 && (!duo || (duoFrame.touchAllowed() && duoLayoutReady));
         }
     }
 
@@ -942,7 +969,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (link == null) return false;
         int action = e.getActionMasked();
         synchronized (lock) {
-            if (duo && (failed || !duoFrame.touchAllowed())) return true;
+            if (duo && (failed || !duoFrame.touchAllowed() || !duoLayoutReady || frame == null ||
+                    screen.width() <= 0 || screen.height() <= 0)) return true;
             if (splashStart != 0) {  // the animation covers the panel: iOS gets no touch it cannot show
                 if (up(SystemClock.uptimeMillis()) && splashFade == 0 && action == MotionEvent.ACTION_DOWN) {
                     splashFade = SystemClock.uptimeMillis();  // iOS is up: one cuts the story short

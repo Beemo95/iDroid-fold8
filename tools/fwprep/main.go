@@ -88,6 +88,7 @@ func usage() {
        fwprep camera ROOT PROVIDER CAPABILITIES.json
        fwprep registry DEVICETREE OUT.bin
        fwprep registry -root DIR [DEVICETREE]
+       fwprep registry -duo -root DIR
        fwprep data -root DIR -ikernel PATH [-lockscreen]
        fwprep job -root DIR`)
 	os.Exit(2)

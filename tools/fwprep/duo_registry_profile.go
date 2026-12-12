@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const duoRegistryVersion = "v68-3\n"
+const duoRegistryVersion = "v68-4\n"
 
 // The Duo identity must be an exact pair; do not treat a mismatched tree as D27.
 func duoRegistrySelection(model, board string) (bool, error) {
