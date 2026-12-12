@@ -351,7 +351,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (width <= 0 || height <= 0) return;
         layoutScreen(width, height);
         draw();
-        refreshGestureExclusion();
+        refreshControls();
     }
 
     /** Refresh the host presentation, not the guest's framebuffer or boot. */
@@ -361,7 +361,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             if (getWidth() <= 0 || getHeight() <= 0) return;
             layoutScreen(getWidth(), getHeight());
             draw();
-            refreshGestureExclusion();
+            refreshControls();
         });
     }
 
@@ -377,7 +377,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             panelOn = false;
         }
         draw();
-        refreshGestureExclusion();
+        refreshControls();
     }
 
     @Override
@@ -862,7 +862,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                         duoLayoutReady = frame == expected && getWidth() > 0 && getHeight() > 0;
                     }
                     draw();
-                    refreshGestureExclusion();
+                    refreshControls();
                 });
             } else layoutScreen(getWidth(), getHeight());
         }

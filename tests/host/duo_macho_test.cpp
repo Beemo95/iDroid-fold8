@@ -21,6 +21,11 @@ int main() {
   put(code,104+32,0x400,8);put(code,104+40,0x100,8);put(code,104+48,0x400);put(code,104+64,0x80000400);
   assert(parse(code.data(),code.size(),page*2,7,p));
   assert(p.code.size()==1 && p.code[0].addr==0x400 && p.code[0].size==0x100);
+  put(code,104+64,0x80000408);put(code,104+72,16);
+  assert(parse(code.data(),code.size(),page*2,7,p));
+  assert(p.code.size()==1 && p.code[0].size==0x100);
+  put(code,104+72,0);assert(!parse(code.data(),code.size(),page*2,7,p));
+  put(code,104+72,16);
   put(code,104+48,0x800);
   assert(!parse(code.data(),code.size(),page*2,7,p));
   std::puts("duo_macho_test PASS");

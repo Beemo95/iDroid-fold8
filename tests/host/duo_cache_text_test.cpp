@@ -16,5 +16,17 @@ int main(){
   auto bad=[&](size_t o,uint64_t v,unsigned n=4){auto c=b;put(c,o,v,n);assert(!collect(c.data(),c.size(),a,0x4000,false,r));assert(r.size()==1);};
   bad(36,0);bad(96,3);bad(136,a+4,8);bad(144,0x4000,8);bad(168,0x80000401);bad(56,a+4,8);bad(12,7);
   put(b,12,7);assert(collect(b.data(),b.size(),a,0x4000,true,r));
+  // A real ARM64 symbol-stub section is executable S_SYMBOL_STUBS, not S_REGULAR.
+  put(b,12,6);put(b,168,0x80000408);put(b,176,16);
+  std::vector<Range> stubs;std::string why;
+  assert(collect(b.data(),b.size(),a,0x4000,false,stubs,&why));
+  assert(stubs.size()==1 && stubs[0].size==0x100 && why.empty());
+  for(unsigned invalid:{0u,3u,12u}) {
+    auto c=b;put(c,176,invalid);
+    assert(!collect(c.data(),c.size(),a,0x4000,false,stubs,&why));
+    assert(stubs.size()==1 && why.find("stub size")!=std::string::npos);
+  }
+  put(b,168,0x80000401);
+  assert(!collect(b.data(),b.size(),a,0x4000,false,stubs,&why));
   puts("duo_cache_text_test PASS");
 }
