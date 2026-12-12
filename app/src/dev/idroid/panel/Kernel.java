@@ -80,7 +80,7 @@ final class Kernel {
         // Hardware rendering, where the GPU's host starts.
         boolean phone = Device.current(c) == Device.PHONE;
         PanelGeometry panel = PanelConfig.forBoot(c);
-        java.util.List<String> gpu = duo ? java.util.Collections.emptyList() : Gpu.start(c, home, panel);
+        java.util.List<String> gpu = Gpu.start(c, home, panel);
         cmd.addAll(gpu);
         if ((phone || duo) && gpu.isEmpty()) {
             // Drawn on the CPU, going Home from an app can abort backboardd ("found !=

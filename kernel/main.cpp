@@ -51,7 +51,7 @@ void usage() {
   fprintf(stderr,
           "usage: ikernel --root DIR [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
           "[--panel WxH@PPI] [--panel-port N] [--refresh HZ] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
-          "[--scratch DIR] [--battery-socket PATH] [--duo-experimental] "
+          "[--scratch DIR] [--battery-socket PATH] [--duo-experimental] [--duo-gpu-apps] "
           "/guest/program [args...]\n");
   exit(2);
 }
@@ -191,7 +191,7 @@ int main(int argc, char** argv) {
   const char* battery_socket = nullptr;
   const char* panel_spec = nullptr;
   int first_pid = -1;
-  bool duo_experimental = false;
+  bool duo_experimental = false, duo_gpu_apps = false;
   const char* envs[64];
   int nenv = 0;
   envs[nenv++] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
@@ -200,6 +200,7 @@ int main(int argc, char** argv) {
   int i = 1;
   for (; i < argc && argv[i][0] == '-'; ++i) {
     if (!strcmp(argv[i], "--duo-experimental")) duo_experimental = true;
+    else if (!strcmp(argv[i], "--duo-gpu-apps")) duo_gpu_apps = true;
     else if (!strcmp(argv[i], "--root") && i + 1 < argc) root = argv[++i];
     else if (!strcmp(argv[i], "--log") && i + 1 < argc) g_log_mask |= parse_log(argv[++i]);
     else if (!strcmp(argv[i], "-e") && i + 1 < argc && nenv < 62) envs[nenv++] = argv[++i];
@@ -259,6 +260,11 @@ int main(int argc, char** argv) {
     fatal("Duo identity mismatch");
   if (guest_mode == duo_pac_policy::Mode::native) {
     if (!duo_experimental) fatal("V68AP requires explicit --duo-experimental");
+    if (gpu_record || (gpu_host != nullptr) != duo_gpu_apps)
+      fatal("Duo experimental boot: GPU requires explicit --duo-gpu-apps with a live host");
+    if (duo_gpu_apps && (!gpu::kept_from("backboardd") || !gpu::kept_from("SpringBoard") ||
+                         !gpu::kept_from("cameracaptured")))
+      fatal("Duo experimental boot: CPU compositor, SpringBoard and camera exclusions required");
     if (strcmp(guest.os_version, "27.2.1") || strcmp(guest.os_build, "24B91034"))
       fatal("Duo experimental boot: unsupported firmware");
     // Before shared memory initialization or guest signal handlers, verify the
@@ -266,7 +272,7 @@ int main(int argc, char** argv) {
     if (!duo_pac_policy::lifecycle_check() || !duo_gate::native_check())
       fatal("Duo experimental boot: native CPU/PAC compatibility not proven");
     logf("Duo experimental native gate passed; guest execution remains unverified");
-  } else if (duo_experimental) {
+  } else if (duo_experimental || duo_gpu_apps) {
     fatal("--duo-experimental requires the pinned V68AP root");
   }
   if (panel_spec) {

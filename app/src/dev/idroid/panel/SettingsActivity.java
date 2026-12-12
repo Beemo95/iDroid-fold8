@@ -154,6 +154,12 @@ public final class SettingsActivity extends Activity {
                     : getString(R.string.fold8_panel_stock);
             row(g, getString(R.string.fold8_panel_title), detail, v -> choosePanel());
         }
+        if (Device.current(this) == Device.DUO) {
+            g = group(null);
+            row(g, getString(R.string.duo_gpu_title),
+                    getString(Gpu.duoRequested(this) ? R.string.duo_gpu_apps : R.string.duo_gpu_cpu),
+                    v -> chooseDuoGpu());
+        }
         if (Device.current(this) == Device.WATCH) {
             // On a wrist by default: a watch on its charger shows Nightstand mode when left alone.
             boolean on = BatteryLink.watchOnCharger(this);
@@ -206,6 +212,27 @@ public final class SettingsActivity extends Activity {
                     }, "switch device").start();
                 })
                 .show();
+    }
+
+    private void chooseDuoGpu() {
+        if (DownloadService.running()) {
+            android.widget.Toast.makeText(this, R.string.settings_device_busy, android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        CharSequence[] choices = {getString(R.string.duo_gpu_cpu), getString(R.string.duo_gpu_apps)};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.duo_gpu_title)
+                .setSingleChoiceItems(choices, Gpu.duoRequested(this) ? 1 : 0, (dialog, index) -> {
+                    dialog.dismiss();
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle(R.string.duo_gpu_title)
+                            .setMessage(R.string.duo_gpu_warning)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok, (confirm, which) -> {
+                                if (Gpu.setDuoRequested(this, index == 1)) go(Page.MAIN);
+                            }).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     /** Apply only on an explicit restart. Never reboot iOS on a hinge or activity callback. */

@@ -41,6 +41,15 @@ final class Gpu {
 
     private Gpu() { }
 
+    static boolean duoRequested(Context c) {
+        return c.getSharedPreferences("duo-rendering", Context.MODE_PRIVATE).getBoolean("experimental_apps", false);
+    }
+
+    static boolean setDuoRequested(Context c, boolean on) {
+        return c.getSharedPreferences("duo-rendering", Context.MODE_PRIVATE).edit()
+                .putBoolean("experimental_apps", on).commit();
+    }
+
     /**
      * Mesa's Turnip and what loads it (scripts/build-gpu.sh driver; gpu/README.md), where the
      * package carries them: the driver the host takes, through libidroid_vulkan.so and
@@ -66,7 +75,11 @@ final class Gpu {
     static List<String> start(Context c, File home, PanelGeometry geometry) {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
-        if (!host.exists() || new File(home, "no-gpu").exists()) return Collections.emptyList();
+        boolean duo = Device.current(c) == Device.DUO;
+        boolean disabled = new File(home, "no-gpu").exists();
+        if (!host.exists() || disabled) return Collections.emptyList();
+        if (duo && !DuoGpuPolicy.useHost(duoRequested(c), disabled, DuoInstallLayout.ready(home)))
+            return Collections.emptyList();
         File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
         try {
@@ -93,14 +106,16 @@ final class Gpu {
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
                 // them, and the identity says what the guest was told to draw. A watch's stay the
                 // iPhone's, as its case is sized from the watch's own (PanelView, WatchCase).
-                if (geometry != null && Device.current(c) == Device.PHONE) {
+                if (!duo && geometry != null && Device.current(c) == Device.PHONE) {
                     Collections.addAll(cmd, "--mode", geometry.modeSpec());
-                } else if (Device.current(c) != Device.WATCH) {
+                } else if (!duo && Device.current(c) != Device.WATCH) {
                     int[] panel = panel(home);
                     if (panel != null)
                         Collections.addAll(cmd, "--mode", panel[0] + "x" + panel[1]);
                 }
-                Collections.addAll(cmd, "--display", libs + "/libidroidrelay.so", SOCKET);
+                // Keep the CPU framebuffer stream on Duo. No GPU display relay yet.
+                if (duo) cmd.add(SOCKET);
+                else Collections.addAll(cmd, "--display", libs + "/libidroidrelay.so", SOCKET);
                 long from = log.length();
                 Process p = launch(cmd, dir, log, small);
                 // It listens once it has its device: a moment where there is one.
@@ -109,6 +124,10 @@ final class Gpu {
                             + (small ? ", for the apps alone" : "") + ")");
                     remember(c, home, turnip);
                     List<String> o = options(c, home);
+                    if (duo) {
+                        DuoGpuPolicy.kernelOptions(o);
+                        Log.i(TAG, "Duo experimental A15-compatible GPU host ready; guest Metal and rendering unverified");
+                    }
                     if (small) Collections.addAll(o, "--gpu-not", "backboardd");
                     return o;
                 }
@@ -318,7 +337,7 @@ final class Gpu {
         List<String> o = new ArrayList<>();
         Collections.addAll(o, "--gpu", SOCKET);
         File cameraProvider = new File(home, "root/System/Library/MediaCapture/ISP.mediacapture");
-        if (!cameraProvider.isFile())
+        if (Device.current(c) != Device.DUO && !cameraProvider.isFile())
             Collections.addAll(o, "--gpu-not", "cameracaptured");
         Collections.addAll(o, "--guest-env", "CA_DISABLE_PRECOMPILED_PIPELINES=1",
                 "--guest-env", "CA_DISABLE_COMPRESSED_CG_IMAGES=1",
@@ -329,7 +348,8 @@ final class Gpu {
         float fastest = 0;
         Display d = c.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
         if (d != null) for (Display.Mode m : d.getSupportedModes()) fastest = Math.max(fastest, m.getRefreshRate());
-        if (Math.round(fastest) > 60) Collections.addAll(o, "--refresh", String.valueOf(Math.round(fastest)));
+        if (Device.current(c) != Device.DUO && Math.round(fastest) > 60)
+            Collections.addAll(o, "--refresh", String.valueOf(Math.round(fastest)));
         return o;
     }
 
