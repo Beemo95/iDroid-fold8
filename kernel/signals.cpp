@@ -625,6 +625,7 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
   }
   switch (sig) {
     case SIGSYS: {
+      if(duo_pauth_lr::software_enabled) duo_pauth_lr::reset_state();
       ThreadHost* th = current_thread();
       if (th) call_enter(th, uc);
       trap::dispatch(uc);
@@ -632,6 +633,22 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
       return;
     }
     case SIGILL:
+      if (duo_pac_policy::native_guest() && duo_pauth_lr::software_enabled &&
+          si->si_code == ILL_ILLOPC) {
+        uint32_t word=0;
+        if (read_guest(pc,&word,sizeof word)) {
+          auto& m=uc->uc_mcontext;
+          const auto result=duo_pauth_lr::execute(word,m.regs,m.pc,m.sp,
+              duo_pauth_lr::pacm,duo_pauth_lr::native_backend(),vm::kGuestLo,vm::kGuestHi);
+          if(result==duo_pauth_lr::Result::done) return;
+          if(result==duo_pauth_lr::Result::rejected) {
+            logf("ikernel: Duo software PAuth_LR authentication or operand rejected at %#llx word=%#x",
+                 (unsigned long long)pc,word);
+            crash_report(sig,si,uc,"Duo PAuth_LR rejected");
+            break;
+          }
+        }
+      }
       if (si->si_code == ILL_ILLOPC && isa_compat::emulate(uc)) return;
       if (emulate_sysreg(uc)) return;
       if (duo_pac_policy::native_guest() && si->si_code == ILL_ILLOPC) {

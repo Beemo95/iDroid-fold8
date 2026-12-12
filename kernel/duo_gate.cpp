@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "duo_gate.h"
 #include "duo_cpa.h"
+#include "duo_pauth_lr.h"
+#include "duo_pac_policy.h"
 #include "vm.h"
 #include <cstdio>
 
@@ -13,6 +15,53 @@ FIXTURE(duo_lr_regs_a); FIXTURE(duo_lr_regs_b); FIXTURE(duo_lr_hint_bad_a); FIXT
 #undef FIXTURE
 
 namespace idroid::duo_gate {
+namespace {
+bool software_lr_check() {
+  using namespace duo_pauth_lr;
+  constexpr uint64_t lo=vm::kGuestLo,hi=vm::kGuestHi,site=lo+0x1000,sp=lo+0x8000,target=lo+0x4000;
+  const auto backend=native_backend();
+  bool ok=true;
+  for (bool b : {false,true}) {
+    uint64_t r[31]{},pc=site; bool state=false;
+    r[30]=target;
+    auto run=[&](uint32_t w){return execute(w,r,pc,sp,state,backend,lo,hi);};
+    const auto sign=b?0xdac1a7feu:0xdac1a3feu;
+    const auto auth=b?0xf3a0005fu:0xf380005fu;
+    const auto ret=b?0x5520005fu:0x5500005fu;
+    const auto regauth=b?0xdac1943eu:0xdac1903eu;
+    const auto regret=b?0xd65f0fe1u:0xd65f0be1u;
+    ok &= run(sign)==Result::done;
+    const auto signed_lr=r[30];
+    pc=site+8; ok &= run(auth)==Result::done && r[30]==target;
+    r[30]=signed_lr; pc=site+8; ok &= run(ret)==Result::done && pc==target;
+    r[1]=site; r[30]=signed_lr; pc=site+8;
+    ok &= run(regauth)==Result::done && r[30]==target;
+    r[30]=signed_lr; pc=site+8; ok &= run(regret)==Result::done && pc==target;
+    // Finite PAC fields can collide. Require observed rejection of changed
+    // second modifiers, and ensure rejection never changes registers or PC.
+    unsigned rejected=0;
+    for(unsigned i=1;i<=64;++i) {
+      r[30]=signed_lr; r[1]=site+4*i; pc=site+8;
+      if(run(regauth)==Result::rejected) {
+        ++rejected; ok &= r[30]==signed_lr && pc==site+8;
+      }
+    }
+    ok &= rejected>0;
+    // PACM (rewritten hint), then the legacy signing hint using both operands.
+    pc=site-4; state=false; r[30]=target;
+    ok &= run(udf_base)==Result::done && state && pc==site;
+    ok &= run(udf_base+(b?2:1))==Result::done && r[30]==signed_lr;
+    pc=site+8; r[16]=site;
+    ok &= run(udf_base+(b?10:9))==Result::done && pc==target;
+    // Explicit register-pair form operates on X17, not the LR.
+    pc=site; r[17]=target; r[16]=sp; r[15]=site;
+    ok &= run(b?0xdac18ffeu:0xdac18bfeu)==Result::done;
+    ok &= run(b?0xdac1bffeu:0xdac1bbfeu)==Result::done && r[17]==target;
+    fprintf(stderr,"Duo software LR key %c: wrong-modifier rejects=%u/64\n",b?'B':'A',rejected);
+  }
+  return ok;
+}
+}
 bool native_check() {
   constexpr uint64_t base=0x100000000ull;
   struct Case { const char* name; Fixture fn; uint64_t a,b,c,want; Result expected; uint32_t scalar = 0; };
@@ -38,7 +87,7 @@ bool native_check() {
     {"pacia171615",duo_lr_regs_a,0,0,0,37,Result::match},
     {"pacib171615",duo_lr_regs_b,0,0,0,37,Result::match},
   };
-  bool ok=true;
+  bool scalar_ok=true, lr_ok=true, all_lr_illegal=true;
   for(const auto& c:cases) {
     const auto got=probe(c.fn,c.a,c.b,c.c,c.want);
     // Only the existing bounded CPA emulator is eligible after a real SIGILL.
@@ -50,8 +99,19 @@ bool native_check() {
     const bool passed = got == c.expected || software;
     fprintf(stderr,"Duo gate %s: %s (native result=%d expected=%d)\n",
             c.name,software?"scalar fallback":passed?"native pass":"not proven",int(got),int(c.expected));
-    ok &= passed;
+    if(c.scalar) scalar_ok &= passed;
+    else { lr_ok &= passed; all_lr_illegal &= got==Result::illegal; }
   }
-  return ok;
+  duo_pauth_lr::software_enabled=false;
+  if(!lr_ok && all_lr_illegal) {
+    // Do not select the software domain on a mixed/partially native CPU.
+    duo_pac_policy::Domain native;
+    if(duo_pac_policy::capture(native) && software_lr_check()) {
+      duo_pauth_lr::software_enabled=true;
+      fprintf(stderr,"Duo PAuth_LR: experimental native-PAC-backed software fixtures PASS\n");
+      lr_ok=true;
+    }
+  }
+  return scalar_ok && lr_ok;
 }
 }

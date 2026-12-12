@@ -18,4 +18,10 @@ pacfn duo_auth_ia, autia
 pacfn duo_auth_da, autda
 pacfn duo_auth_ib, autib
 pacfn duo_auth_db, autdb
+.global duo_strip_ia
+.type duo_strip_ia,%function
+duo_strip_ia:
+    xpaci x0
+    ret
+.size duo_strip_ia, .-duo_strip_ia
 .section .note.GNU-stack,"",%progbits

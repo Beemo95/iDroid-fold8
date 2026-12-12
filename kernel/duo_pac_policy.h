@@ -29,4 +29,6 @@ bool native_guest();
 bool guest_thread_ok();
 // Standalone diagnostic before guest initialization; checks real fork and pthread.
 bool lifecycle_check();
+// Experimental Duo-only process-local Bionic compatibility, with mandatory re-probe.
+bool prepare_lifecycle();
 }

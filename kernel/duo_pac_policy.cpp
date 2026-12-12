@@ -8,6 +8,11 @@
 #if defined(__aarch64__) && defined(__linux__)
 #include <sys/auxv.h>
 #include <sys/prctl.h>
+#if defined(__ANDROID__)
+#include <android/api-level.h>
+// Available in Bionic's static libc_init_static.cpp; not an NDK public API.
+extern "C" void android_set_application_target_sdk_version(int) __attribute__((weak));
+#endif
 extern "C" uint64_t duo_sign_ia(uint64_t, uint64_t);
 extern "C" uint64_t duo_sign_ib(uint64_t, uint64_t);
 extern "C" uint64_t duo_sign_da(uint64_t, uint64_t);
@@ -113,5 +118,27 @@ bool lifecycle_check() {
   const bool parent = matches(domain);
   fprintf(stderr, "Duo PAC lifecycle: thread=%s parent=%s\n", check.ok?"pass":"not proven", parent?"pass":"not proven");
   return check.ok && parent;
+}
+
+// Only the dedicated, static-linked experimental ikernel process is affected.
+// Never change the APK target SDK, disable PAC keys, or accept a failed probe.
+bool prepare_lifecycle() {
+  if (lifecycle_check()) return true;
+#if defined(__ANDROID__) && defined(__aarch64__)
+  const int previous = android_get_application_target_sdk_version();
+  if (previous < 31 || !android_set_application_target_sdk_version) {
+    fprintf(stderr, "Duo PAC: static Bionic compatibility control unavailable (target=%d)\n", previous);
+    return false;
+  }
+  // Bionic >=31 resets APIA in pthread_start. A guest shared cache needs one
+  // domain across guest threads. This changes native libc compatibility policy
+  // only for ikernel; it also removes host per-thread IA key diversification.
+  android_set_application_target_sdk_version(30);
+  fprintf(stderr, "Duo PAC: ikernel-only Bionic target %d -> %d; checking fork/thread again\n",
+          previous, android_get_application_target_sdk_version());
+  if (android_get_application_target_sdk_version() == 30 && lifecycle_check()) return true;
+  android_set_application_target_sdk_version(previous);
+#endif
+  return false;
 }
 }

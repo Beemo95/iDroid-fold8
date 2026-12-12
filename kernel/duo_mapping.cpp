@@ -126,7 +126,7 @@ bool Set::rewrite_tls(const std::vector<duo_cache_text::Range>& ranges, size_t& 
       for(size_t i=0;i<r.size;i+=4) {
         uint32_t old;
         memcpy(&old,p+i,4);
-        uint32_t next=duo_entry::tls_word(old);
+        uint32_t next=duo_pauth_lr::rewrite_word(duo_entry::tls_word(old));
         if(next==old) continue;
         if(!writable) {
           if(mprotect(v.data_,v.size_,PROT_READ|PROT_WRITE)) return false;

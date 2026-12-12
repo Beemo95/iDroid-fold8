@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include "duo_pauth_lr.h"
 
 namespace idroid::duo_entry {
 inline constexpr uint64_t kStackTop = 0x170000000ull;
@@ -24,7 +25,7 @@ inline size_t rewrite_tls(uint8_t* p, size_t n) {
   for (size_t i = 0; i+4 <= n; i+=4) {
     uint32_t old;
     memcpy(&old,p+i,4);
-    uint32_t next = tls_word(old);
+    uint32_t next = duo_pauth_lr::rewrite_word(tls_word(old));
     if (next != old) { memcpy(p+i,&next,4); ++hits; }
   }
   return hits;

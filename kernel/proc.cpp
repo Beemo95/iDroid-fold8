@@ -24,6 +24,7 @@
 #include "commpage.h"
 #include "darwin.h"
 #include "duo_pac_policy.h"
+#include "duo_pauth_lr.h"
 #include "duo_runtime.h"
 #include "duo_macho.h"
 #include "duo_entry.h"
@@ -285,6 +286,7 @@ void exec_image(const char* path_in, const char* const* argv_in, const char* con
   gpu::reset();
   const bool duo = duo_pac_policy::native_guest();
   if (duo) {
+    duo_pauth_lr::reset_state();
     loader::reset_duo_state();
     std::string error;
     if (!duo_runtime::prepare(loader::g_cache, error)) fatal("Duo exec cache: %s", error.c_str());

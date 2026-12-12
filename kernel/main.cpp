@@ -271,7 +271,7 @@ int main(int argc, char** argv) {
       fatal("Duo experimental boot: unsupported firmware");
     // Before shared memory initialization or guest signal handlers, verify the
     // native instructions and key lifecycle in isolated host child processes.
-    const bool lifecycle = duo_pac_policy::lifecycle_check();
+    const bool lifecycle = duo_pac_policy::prepare_lifecycle();
     fprintf(stderr, "Duo PAC lifecycle: %s\n", lifecycle ? "pass" : "not proven");
     const bool instructions = duo_gate::native_check();
     fprintf(stderr, "Duo instruction compatibility: %s\n", instructions ? "pass" : "not proven");
