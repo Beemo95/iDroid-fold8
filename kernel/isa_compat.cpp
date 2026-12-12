@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "duo_cpa.h"
+#include "identity.h"
 #include "log.h"
 #include "vm.h"
 
@@ -21,6 +23,7 @@ namespace idroid::isa_compat {
 namespace {
 
 bool g_jscvt, g_address_pac, g_generic_pac, g_rcpc;
+bool g_duo_cpa;
 std::array<uint64_t, 2> g_generic_key;
 
 fpsimd_context* fp_context(mcontext_t& m) {
@@ -200,6 +203,10 @@ bool ldapr(mcontext_t& m, uint32_t insn) {
 }  // namespace
 
 void init() {
+  // This is not an assertion that the host lacks CPA or that Duo can boot.
+  // Only V68AP may use the conservative fallback, if a scalar instruction traps.
+  const auto& guest = identity::get();
+  g_duo_cpa = strcmp(guest.machine, "iPhone19,4") == 0 && strcmp(guest.board, "V68AP") == 0;
   const unsigned long hwcap = getauxval(AT_HWCAP);
   g_jscvt = !(hwcap & HWCAP_JSCVT);
   g_address_pac = !(hwcap & HWCAP_PACA);
@@ -239,6 +246,10 @@ bool emulate(ucontext_t* uc) {
       op == 0xd53be040u) {  // mrs xN, CNTVCT_EL0
     const unsigned rt = insn & 31;
     if (rt != 31) m.regs[rt] = op == 0xd53be000u ? host_frequency() : host_counter();
+    m.pc += 4;
+    return true;
+  }
+  if (g_duo_cpa && duo_cpa::emulate(insn, m.regs, m.sp, vm::kGuestHi)) {
     m.pc += 4;
     return true;
   }

@@ -35,3 +35,14 @@ Reference: [Duo fork at 6997d45](https://github.com/xhaozhuo-eng/fk-iPhoneDuo/tr
 4. **GPU and folding:** implement independent disp0/dispsec framebuffer states and notifications, then connect host display transitions and hinge events to the guest. Verify GPU driver, both displays, touch mapping and no guest restart on SM-F971N.
 
 No Apple firmware is committed. Do not bypass firmware validation or report a boot from static inspection alone.
+
+### CPA compatibility implementation
+
+A deliberately limited scalar fallback for ADDPT, SUBPT, MADDPT and MSUBPT is now integrated in the existing SIGILL dispatcher for the matching V68AP identity only. It handles untagged low addresses, signed offsets, shifts, SP/XZR semantics and refuses overflowing or tagged operands without changing registers. It does not emulate poisoned pointers, SVE/SME or PAuth_LR, and the V68AP loader block is retained. Reference: Arm A64 instruction descriptions (ADDPT/SUBPT/MADDPT/MSUBPT); the Duo fork's low CPA helper is the starting point, extended to all four scalar forms with the current upstream VA limit.
+
+Host test (independent of a device or firmware):
+```sh
+c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=undefined -O2 tests/host/duo_cpa_test.cpp -o /tmp/duo_cpa_test
+/tmp/duo_cpa_test
+```
+The test is arithmetic/decoder coverage, not proof of native Android execution, complete CPA2 support or guest boot. PAuth_LR must be evaluated with real sign/authenticate/return semantics and actual host capability before further integration.
