@@ -23,7 +23,7 @@ final class FoldDiagnostics {
         s.append("ABI: ").append(Arrays.toString(Build.SUPPORTED_ABIS)).append('\n');
         s.append("Guest selection: ").append(Device.current(c).model).append('\n');
         s.append("Native panel setting: ").append(PanelConfig.enabled(c)).append('\n');
-        s.append("Duo experimental GPU requested: ").append(Gpu.duoRequested(c)).append('\n');
+        s.append("Duo GPU requested mode (0=CPU, 1=apps, 2=compositor): ").append(Gpu.duoMode(c)).append('\n');
         DisplayManager dm = c.getSystemService(DisplayManager.class);
         if (dm != null) for (Display display : dm.getDisplays()) {
             Display.Mode m = display.getMode();

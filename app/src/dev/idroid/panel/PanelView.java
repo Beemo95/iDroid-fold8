@@ -629,7 +629,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             if (duo) firstDuoFrame = duoFrame.frame();
         }
         if (firstDuoFrame)
-            android.util.Log.i("iDroid", "Duo first CPU scanout " + width + "x" + height + "; Home Screen not verified");
+            android.util.Log.i("iDroid", "Duo first panel scanout " + width + "x" + height + "; Home Screen not verified");
         if (resized) layoutScreen(getWidth(), getHeight());
         draw();
         if (firstDuoFrame) post(this::keepMoving);

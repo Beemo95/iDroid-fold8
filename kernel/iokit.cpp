@@ -1038,7 +1038,16 @@ bool front_lock(hostlink::Picture* out) {
   }
   t_front_read = id;
   // (Where the GPU works on the surface in place, its pixels are made current first.)
-  iosurface::cpu_reads(id);
+  const bool current = iosurface::cpu_reads(id);
+  const auto& guest = identity::get();
+  if (!current && !strcmp(guest.machine, "iPhone19,4") && !strcmp(guest.board, "V68AP")) {
+    // Never report a stale GPU surface as the first successful Duo scanout.
+    if (!said_before(0x44554f5244424b01ull))
+      logf("Duo framebuffer: GPU surface readback failed; frame withheld");
+    iosurface::unhold(id);
+    t_front_read = 0;
+    return false;
+  }
   return true;
 }
 void front_unlock() {

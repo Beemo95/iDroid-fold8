@@ -41,13 +41,15 @@ final class Gpu {
 
     private Gpu() { }
 
-    static boolean duoRequested(Context c) {
-        return c.getSharedPreferences("duo-rendering", Context.MODE_PRIVATE).getBoolean("experimental_apps", false);
+    static int duoMode(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences("duo-rendering", Context.MODE_PRIVATE);
+        int previous = p.getBoolean("experimental_apps", false) ? DuoGpuPolicy.APPS : DuoGpuPolicy.CPU;
+        return DuoGpuPolicy.normalize(p.getInt("mode", previous));
     }
 
-    static boolean setDuoRequested(Context c, boolean on) {
+    static boolean setDuoMode(Context c, int mode) {
         return c.getSharedPreferences("duo-rendering", Context.MODE_PRIVATE).edit()
-                .putBoolean("experimental_apps", on).commit();
+                .putInt("mode", DuoGpuPolicy.normalize(mode)).commit();
     }
 
     /**
@@ -76,9 +78,10 @@ final class Gpu {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
         boolean duo = Device.current(c) == Device.DUO;
+        int duoMode = duo ? duoMode(c) : DuoGpuPolicy.CPU;
         boolean disabled = new File(home, "no-gpu").exists();
         if (!host.exists() || disabled) return Collections.emptyList();
-        if (duo && !DuoGpuPolicy.useHost(duoRequested(c), disabled, DuoInstallLayout.ready(home)))
+        if (duo && !DuoGpuPolicy.useHost(duoMode, disabled, DuoInstallLayout.ready(home)))
             return Collections.emptyList();
         File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
@@ -113,7 +116,7 @@ final class Gpu {
                     if (panel != null)
                         Collections.addAll(cmd, "--mode", panel[0] + "x" + panel[1]);
                 }
-                // Keep the CPU framebuffer stream on Duo. No GPU display relay yet.
+                // Both Duo GPU modes use the panel stream; compositor mode reads GPU surfaces back.
                 if (duo) cmd.add(SOCKET);
                 else Collections.addAll(cmd, "--display", libs + "/libidroidrelay.so", SOCKET);
                 long from = log.length();
@@ -125,8 +128,9 @@ final class Gpu {
                     remember(c, home, turnip);
                     List<String> o = options(c, home);
                     if (duo) {
-                        DuoGpuPolicy.kernelOptions(o);
-                        Log.i(TAG, "Duo experimental A15-compatible GPU host ready; guest Metal and rendering unverified");
+                        DuoGpuPolicy.kernelOptions(duoMode, o);
+                        Log.i(TAG, "Duo experimental A15-compatible GPU host ready, mode=" + duoMode
+                                + "; guest Metal and rendering unverified");
                     }
                     if (small) Collections.addAll(o, "--gpu-not", "backboardd");
                     return o;

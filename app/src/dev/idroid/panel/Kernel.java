@@ -276,8 +276,11 @@ final class Kernel {
                 } catch (NumberFormatException e) {
                     port = 0;
                 }
+            } else if ("--duo-experimental".equals(arg) || "--duo-gpu-apps".equals(arg)
+                    || "--duo-gpu-compositor".equals(arg)) {
+                // These flags have no value; do not skip the following option.
             } else if (i + 1 < args.size()) {
-                i++;  // every ikernel option takes one value
+                i++;  // other ikernel options take one value
             }
         }
         return port;

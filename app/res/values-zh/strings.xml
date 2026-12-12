@@ -180,11 +180,12 @@
     <string name="fold8_diagnostics_warning">仅运行本地 CPU 检查，不安装或启动固件。ZIP 还包含现有设备、启动、GPU 和崩溃日志，可能包含个人路径或应用信息。分享前请检查。</string>
     <string name="fold8_diagnostics_open">打开设置和诊断日志</string>
     <string name="duo_local_only">实验性 iPhone Duo：请选择本地 iPhone19,4 iOS 27.2.1（24B91034）IPSW。暂不支持自动下载。失败的安装将保留用于诊断；CPU 兼容性及首次启动尚未验证。</string>
-    <string name="duo_cpu_render">iPhone Duo 默认使用 CPU 渲染。可在设置中启用其他客体进程的实验性 GPU 兼容模式；合成器和 SpringBoard 仍使用 CPU。</string>
+    <string name="duo_cpu_render">iPhone Duo 默认使用 CPU 渲染。可在设置中选择实验性应用 GPU 模式或带回读的 GPU 合成模式。</string>
     <string name="duo_waiting_frame">正在启动 iPhone Duo</string>
-    <string name="duo_waiting_frame_detail">等待首个 CPU 渲染帧。尚未验证主屏幕是否就绪。</string>
+    <string name="duo_waiting_frame_detail">等待首个显示帧。尚未验证主屏幕是否就绪。</string>
     <string name="duo_gpu_title">Duo 图形模式</string>
     <string name="duo_gpu_cpu">CPU（默认）</string>
     <string name="duo_gpu_apps">实验性 GPU 兼容模式</string>
-    <string name="duo_gpu_warning">下次客体启动时生效。实验模式使用现有 A15 兼容 Metal 插件以及系统 Vulkan 驱动或内置 Turnip。SpringBoard、backboardd 和相机仍使用 CPU。Duo 的 Metal 兼容性尚未验证；若 GPU 主机无法启动，则使用 CPU 模式。</string>
+    <string name="duo_gpu_compositor">实验性 GPU 合成（回读）</string>
+    <string name="duo_gpu_warning">下次客体启动时生效。两种 GPU 模式均使用 A15 兼容 Metal 插件及系统 Vulkan 或内置 Turnip。应用模式下 SpringBoard 和 backboardd 使用 CPU；合成模式允许它们使用 Metal 并回读显示帧。相机仍排除在外。Duo 实际渲染尚未验证；若 GPU 主机无法启动，则使用 CPU 模式。</string>
 </resources>

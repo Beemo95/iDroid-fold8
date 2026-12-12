@@ -157,7 +157,8 @@ public final class SettingsActivity extends Activity {
         if (Device.current(this) == Device.DUO) {
             g = group(null);
             row(g, getString(R.string.duo_gpu_title),
-                    getString(Gpu.duoRequested(this) ? R.string.duo_gpu_apps : R.string.duo_gpu_cpu),
+                    getString(new int[]{R.string.duo_gpu_cpu, R.string.duo_gpu_apps,
+                            R.string.duo_gpu_compositor}[Gpu.duoMode(this)]),
                     v -> chooseDuoGpu());
         }
         if (Device.current(this) == Device.WATCH) {
@@ -219,17 +220,18 @@ public final class SettingsActivity extends Activity {
             android.widget.Toast.makeText(this, R.string.settings_device_busy, android.widget.Toast.LENGTH_LONG).show();
             return;
         }
-        CharSequence[] choices = {getString(R.string.duo_gpu_cpu), getString(R.string.duo_gpu_apps)};
+        CharSequence[] choices = {getString(R.string.duo_gpu_cpu), getString(R.string.duo_gpu_apps),
+                getString(R.string.duo_gpu_compositor)};
         new android.app.AlertDialog.Builder(this)
                 .setTitle(R.string.duo_gpu_title)
-                .setSingleChoiceItems(choices, Gpu.duoRequested(this) ? 1 : 0, (dialog, index) -> {
+                .setSingleChoiceItems(choices, Gpu.duoMode(this), (dialog, index) -> {
                     dialog.dismiss();
                     new android.app.AlertDialog.Builder(this)
                             .setTitle(R.string.duo_gpu_title)
                             .setMessage(R.string.duo_gpu_warning)
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(android.R.string.ok, (confirm, which) -> {
-                                if (Gpu.setDuoRequested(this, index == 1)) go(Page.MAIN);
+                                if (Gpu.setDuoMode(this, index)) go(Page.MAIN);
                             }).show();
                 })
                 .setNegativeButton(android.R.string.cancel, null).show();

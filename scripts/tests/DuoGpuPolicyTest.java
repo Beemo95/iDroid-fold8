@@ -7,15 +7,26 @@ import java.util.List;
 
 public final class DuoGpuPolicyTest {
     public static void main(String[] args) {
-        for (int i = 0; i < 8; ++i) {
-            boolean requested = (i & 1) != 0, noGpu = (i & 2) != 0, ready = (i & 4) != 0;
-            if (DuoGpuPolicy.useHost(requested, noGpu, ready) != (i == 5)) throw new AssertionError(i);
+        for (int mode = -1; mode <= 3; ++mode) {
+            for (int i = 0; i < 4; ++i) {
+                boolean noGpu = (i & 1) != 0, ready = (i & 2) != 0;
+                if (DuoGpuPolicy.useHost(mode, noGpu, ready) != ((mode == 1 || mode == 2) && i == 2))
+                    throw new AssertionError(mode + ":" + i);
+            }
         }
-        List<String> options = new ArrayList<>(Arrays.asList("--gpu", "@socket"));
-        DuoGpuPolicy.kernelOptions(options);
-        if (!options.equals(Arrays.asList("--gpu", "@socket", "--duo-gpu-apps",
-                "--gpu-not", "backboardd", "--gpu-not", "SpringBoard", "--gpu-not", "cameracaptured",
-                "--guest-env", "CA_DISABLE_ASYNCHRONOUS=1"))) throw new AssertionError(options);
+        List<String> apps = new ArrayList<>();
+        DuoGpuPolicy.kernelOptions(DuoGpuPolicy.APPS, apps);
+        if (!apps.equals(Arrays.asList("--duo-gpu-apps", "--gpu-not", "backboardd",
+                "--gpu-not", "SpringBoard", "--guest-env", "CA_DISABLE_ASYNCHRONOUS=1",
+                "--gpu-not", "cameracaptured"))) throw new AssertionError(apps);
+        List<String> compositor = new ArrayList<>();
+        DuoGpuPolicy.kernelOptions(DuoGpuPolicy.COMPOSITOR, compositor);
+        if (!compositor.equals(Arrays.asList("--duo-gpu-compositor", "--gpu-not", "cameracaptured")))
+            throw new AssertionError(compositor);
+        try {
+            DuoGpuPolicy.kernelOptions(DuoGpuPolicy.CPU, compositor);
+            throw new AssertionError("CPU host arguments accepted");
+        } catch (IllegalArgumentException expected) { }
         System.out.println("DuoGpuPolicyTest PASS");
     }
 }
