@@ -46,3 +46,5 @@ c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=undefined -O2 tests/host/duo_cpa
 /tmp/duo_cpa_test
 ```
 The test is arithmetic/decoder coverage, not proof of native Android execution, complete CPA2 support or guest boot. PAuth_LR must be evaluated with real sign/authenticate/return semantics and actual host capability before further integration.
+
+For the phase-by-phase acceptance criteria and current work, see [Fold8 delivery phases](fold8-phases.md).

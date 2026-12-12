@@ -1,0 +1,35 @@
+# Fold8 delivery phases
+
+Goal: a real V68AP iPhone19,4 guest on Galaxy Z Fold8, without root, with hardware rendering and native guest folding. Preserve upstream phone/Watch paths. Use fold8/dev; keep main clean. Reference Duo work is pinned at 6997d45, not evidence of successful Duo boot.
+
+| Phase | Work | Exit criterion | Current state |
+| --- | --- | --- | --- |
+| 00 | Upstream baseline and reproducible APK | Build and launch stock guest on Fold8 | Source baseline only |
+| 01 | Host continuity | Cover/inner presentation and touch across folds without guest restart | Initial code, device untested |
+| 02 | Raw firmware staging | Actual pinned IPSW, identity, x1 cache and original words verified | Initial code, actual firmware untested |
+| 03A | ISA hardware diagnosis | Native scalar CPA and PAuth_LR probe results on Fold8 | Probe source added |
+| 03B | ISA compatibility | Unsupported instructions handled with verified semantics, including authentication failure; guest-mode PAC configuration accounted for | Partial scalar fallback; PAC pending |
+| 04A | Read-only x1 cache and image analysis | Selected family, mappings, slide tables and image bounds validated on real cache | Pending |
+| 04B | x1 loader | Correct mappings and relocations, no legacy offsets; isolated guest executable starts | Pending |
+| 05A | Device identity and IOKit | Separate V68AP root/data; correct sysctl and registry; launchd runs | Pending |
+| 05B | CPU-rendered guest | backboardd and SpringBoard render and accept input | Pending |
+| 06 | GPU | Adreno/Vulkan draws real Duo guest frames | Pending |
+| 07 | Guest folding | Separate display services, hinge state, native guest layout and touch, no restart | Pending |
+| 08 | Release | Signed APK; Fold8 boot/app/fold test; regression checks | Pending |
+
+Implementation does not mean acceptance. Keep the V68AP boot restriction until the dependent phases are actually ready. Do not treat native host capability as proof that guest-mode behavior is identical. Do not copy legacy hardcoded cache offsets into V68AP. No firmware binaries in git.
+
+## Phase 03A — native probe
+
+```sh
+sh tools/duo-probe/build.sh
+adb push build/android/duo-probe /data/local/tmp/duo-probe
+adb shell chmod 755 /data/local/tmp/duo-probe
+adb shell /data/local/tmp/duo-probe
+```
+
+The executable probes ADDPT, SUBPT, MADDPT, MSUBPT and valid/wrong-PC-modifier PAuth_LR returns for keys A and B. Each case is isolated in a child, with a timeout and no core dumps. It does not change PAC settings or open firmware. A positive PAC verdict requires valid returns and a fault on both wrong signing-site cases; unsupported or ambiguous signals remain not proven. This is a deliberately narrow native test, not full ISA coverage or proof of in-app behavior under ikernel's guest settings.
+
+Reference: Arm DDI0487 RETAASPPC/RETABSPPC, DDI0602 PACIASPPC/PACIBSPPC; compare the reference fork's tools/v68-probe/return.S and pac-lr-darwin.c. The reference software PAC format does not authenticate native signatures. Do not mix those formats or simply skip authentication.
+
+Local build checks for this change: host C compilation with warnings as errors, AArch64 assembly compilation and ELF symbols, shell syntax. Full Android NDK link and real device execution remain untested.
