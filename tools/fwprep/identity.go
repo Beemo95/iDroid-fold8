@@ -53,6 +53,16 @@ func writeIdentity(dir string, dt *dtNode) error {
 			lines = append(lines, "os_version="+sv.ProductVersion, "os_build="+sv.ProductBuildVersion)
 		}
 	}
+	if model == duoDevice {
+		if _, err := duoRegistrySelection(model, cstr(c)); err != nil {
+			return err
+		}
+		text, err := duoIdentityText(cstr(t), sv.ProductVersion, sv.ProductBuildVersion)
+		if err != nil {
+			return err
+		}
+		return writeFileAtomic(path, []byte(text))
+	}
 	if p, ok := panels[model]; ok {
 		lines = append(lines, fmt.Sprintf("panel_width=%d", p[0]), fmt.Sprintf("panel_height=%d", p[1]),
 			fmt.Sprintf("panel_ppi=%d", p[2]))

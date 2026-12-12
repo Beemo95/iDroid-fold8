@@ -10,7 +10,7 @@ import (
 )
 
 // Make an isolated, inspectable System/OS Cryptex tree. This is deliberately
-// not the legacy install path: no D27 code patches, guest jobs, registry or
+// not the legacy install path: no D27 code patches, guest jobs or
 // Data-volume formatting may be applied before the V68 runtime is ready.
 func duoExtractRoot(a *localIPSW, out string, dt *dtNode) error {
 	root := filepath.Join(out, "root")
@@ -92,10 +92,18 @@ func duoExtractRoot(a *localIPSW, out string, dt *dtNode) error {
 	if err := os.WriteFile(filepath.Join(identityDir, identityFile), []byte(identity), 0600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(out, "duo-status.txt"), []byte("SYSTEM_AND_CRYPTEX_EXTRACTED: not bootable; registry/data/runtime pending\n"), 0600); err != nil {
+	step("duo-registry")
+	rawTree, err := os.ReadFile(filepath.Join(out, duoTree))
+	if err != nil {
+		return err
+	}
+	if err := writeRegistry(identityDir, dt, rawTree); err != nil {
+		return fmt.Errorf("Duo registry: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "duo-status.txt"), []byte("SYSTEM_CRYPTEX_REGISTRY_PREPARED: not bootable; data/runtime pending\n"), 0600); err != nil {
 		return err
 	}
 	step("duo-root-prepared")
-	fmt.Println("Duo root extracted and inspected; registry, Data and guest boot are not enabled.")
+	fmt.Println("Duo root and registry prepared; Data and guest boot are not enabled.")
 	return nil
 }

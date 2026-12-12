@@ -254,6 +254,7 @@ var watchAdded = map[string][]kv{
 }
 var deviceFills map[string][]byte
 var deviceAdded map[string][]kv
+var deviceDuo bool
 
 // Nodes left out: hardware whose absence the system handles (xART: no gigalocker, no SEP
 // object storage).
@@ -276,6 +277,12 @@ func dtToNodes(n *dtNode, id *ids) *regNode {
 	var props vDict
 	for _, p := range n.props {
 		if p.placeholder {
+			if deviceDuo {
+				if value, ok := duoRegistryFill(p.name); ok {
+					props.set(p.name, vData(u32(value)))
+				}
+				continue
+			}
 			if f, ok := deviceFills[p.name]; ok {
 				props.set(p.name, vData(f))
 			} else if f, ok := fills[p.name]; ok {
@@ -289,8 +296,14 @@ func dtToNodes(n *dtNode, id *ids) *regNode {
 	if v, ok := n.prop("name"); ok && cstr(v) != "" {
 		name = cstr(v)
 	}
-	for _, e := range added[name] {
-		props.set(e.k, e.v)
+	if deviceDuo {
+		if name == "chosen" {
+			props.set("display-scale", vData(u32(3)))
+		}
+	} else {
+		for _, e := range added[name] {
+			props.set(e.k, e.v)
+		}
 	}
 	for _, e := range deviceAdded[name] {
 		props.set(e.k, e.v)
@@ -361,7 +374,11 @@ func buildRegistry(dt *dtNode, camera bool) *regNode {
 	deviceFills, deviceAdded = nil, phoneAdded
 	m, _ := dt.prop("model")
 	watch := strings.HasPrefix(cstr(m), "Watch")
-	if watch {
+	deviceDuo = cstr(m) == duoDevice
+	if deviceDuo {
+		deviceFills, deviceAdded = nil, nil
+		camera = false // D27 camera service is not verified for V68.
+	} else if watch {
 		deviceFills, deviceAdded = watchFills, watchAdded
 	}
 	tree := dtToNodes(dt, id)
@@ -515,6 +532,12 @@ func buildRegistry(dt *dtNode, camera bool) *regNode {
 			{"model", vData(model)}, {"compatible", vData(compatible)},
 			{"IOPolledInterface", vStr("")}},
 		children: services}
+	if deviceDuo {
+		// Keep the shared virtual storage identifiers until the disk/UUID ABI is
+		// separated, but do not report D27's device serial for V68.
+		platform.name = duoBoard
+		platform.props.del("IOPlatformSerialNumber")
+	}
 	return &regNode{name: "Root", class: "IORegistryEntry", chain: []string{"IORegistryEntry", "OSObject"}, planes: 3,
 		id: 0x100000100 - 1, props: vDict{{"IOKitBuildVersion", vStr("Darwin Kernel Version 27.2.0")},
 			{"OSKernelCPUType", vU32(0x0100000C)}, {"OSKernelCPUSubtype", vU32(2)},
@@ -679,6 +702,11 @@ func makeRegistry(devicetree, out string, camera bool) error {
 	if err != nil {
 		return err
 	}
+	m, _ := dt.prop("model")
+	b, _ := dt.prop("compatible")
+	if _, err := duoRegistrySelection(cstr(m), cstr(b)); err != nil {
+		return err
+	}
 	return os.WriteFile(out, serializeRegistry(nodeValue(buildRegistry(dt, camera))), 0o644)
 }
 
@@ -693,6 +721,9 @@ const watchRegistryVersion = "3.1\n"
 
 // stampFor is the version a registry made from this tree is stamped with.
 func stampFor(dt *dtNode) string {
+	if m, _ := dt.prop("model"); cstr(m) == duoDevice {
+		return duoRegistryVersion
+	}
 	if m, _ := dt.prop("model"); strings.HasPrefix(cstr(m), "Watch") {
 		return watchRegistryVersion
 	}
@@ -718,6 +749,11 @@ func refreshRegistry(root, tree string) (bool, error) {
 	}
 	dt, _, keptErr := readDeviceTree(filepath.Join(dir, registryTree))
 	if keptErr == nil {
+		m, _ := dt.prop("model")
+		b, _ := dt.prop("compatible")
+		if _, err := duoRegistrySelection(cstr(m), cstr(b)); err != nil {
+			return false, err
+		}
 		if string(stamp) == stampFor(dt) {
 			return false, nil
 		}
@@ -755,6 +791,11 @@ func installRegistry(root, tree string) error {
 }
 
 func writeRegistry(dir string, dt *dtNode, keepTree []byte) error {
+	m, _ := dt.prop("model")
+	b, _ := dt.prop("compatible")
+	if _, err := duoRegistrySelection(cstr(m), cstr(b)); err != nil {
+		return err
+	}
 	if keepTree != nil {
 		if err := writeFileAtomic(filepath.Join(dir, registryTree), keepTree); err != nil {
 			return err
