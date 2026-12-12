@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/blacktop/go-plist"
+	"github.com/blacktop/go-apfs/types"
 )
 
 // Make an isolated, inspectable System/OS Cryptex tree. This is deliberately
@@ -31,6 +32,22 @@ func duoExtractRoot(a *localIPSW, out string, dt *dtNode) error {
 		}
 		defer img.Close()
 		return extract(img, "", dest, skip, progressBytes)
+	}
+	// Check the cryptex root before spending storage and time extracting System.
+	// The same validated reader is used for the later full extraction.
+	if err := func() error {
+		r, size, err := a.section(duoCryptex)
+		if err != nil { return err }
+		img, err := openImageSource(filepath.Join(out, duoCryptex), r, size)
+		if err != nil { return err }
+		defer img.Close()
+		reader, err := img.reader()
+		if err != nil { return err }
+		fmt.Printf("diagnostic Duo OS cryptex APFS hash: %s\n", reader.SealHashDescription())
+		_, err = reader.ReadDirID(types.ROOT_DIR_INO_NUM)
+		return err
+	}(); err != nil {
+		return fmt.Errorf("Duo OS cryptex preflight: %w", err)
 	}
 	step("duo-system")
 	if err := extractVolume(duoSystem, root, func(rel string) bool { return rel == ".file" }); err != nil {
