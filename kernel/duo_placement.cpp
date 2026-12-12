@@ -15,7 +15,7 @@ bool Set::install_reserved(const Reservation& r, std::string* error) {
     if(error) {
       char buf[320];
       if(v) snprintf(buf,sizeof buf,"%s: guest=%#llx size=%#zx source=%p prot=%u errno=%d (%s)",
-                     (unsigned long long)v->address_,v->size_,static_cast<void*>(v->data_),
+                     why,(unsigned long long)v->address_,v->size_,static_cast<void*>(v->data_),
                      v->init_prot_,err,err?strerror(err):"none");
       else snprintf(buf,sizeof buf,"%s",why);
       *error=buf;
