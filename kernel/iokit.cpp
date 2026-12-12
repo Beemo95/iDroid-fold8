@@ -3,6 +3,7 @@
 #include "identity.h"
 #include "duo_scanout.h"
 #include "duo_display_route.h"
+#include "duo_hinge.h"
 #include "iokit.h"
 
 #include <sys/mman.h>
@@ -1352,6 +1353,9 @@ struct HidService {
 };
 std::mutex g_hid_lock;
 std::vector<HidService> g_hid;   // the services with a client
+duo_hinge::Sample g_hinge; // protected by g_hid_lock, local to panel server process
+unsigned g_hinge_panel = 0;
+int g_hinge_source = -1;
 bool g_ringer_on = true;         // the switch's position: at ring until the host says otherwise
 struct { bool down, from_edge; int source; float x, y; } g_fingers[5];
 
@@ -1463,6 +1467,20 @@ struct HidEventHeader {
   uint64_t timestamp, sender;
   uint32_t options, attribute_length, event_count;
 } __attribute__((packed));
+
+// Same project-defined payload as the pinned reference fork. Guest consumption unverified.
+void deliver_hinge(HidService& d) {
+  if (!g_hinge.valid() || d.usage_page != 0xff00 || d.usage != 1 || g_nodes[d.node].name != "hinge") return;
+  HidEventHeader header{};
+  header.timestamp = mach_time_of(d.input_time, 0);
+  header.sender = g_nodes[d.node].id;
+  header.event_count = 1;
+  const auto event = duo_hinge::report(g_hinge_panel, g_hinge);
+  uint8_t report[sizeof header + sizeof event];
+  memcpy(report, &header, sizeof header);
+  memcpy(report + sizeof header, &event, sizeof event);
+  hid_enqueue(d, report, sizeof report);
+}
 
 struct HidDigitizerEventData {  // IOHIDDigitizerEventData, 160 bytes
   uint32_t size, type, options;
@@ -1794,6 +1812,23 @@ void motion_properties(int node, const Request& rq) {
 
 void input_from_host(const hostlink::Input& in) {
   std::lock_guard<std::mutex> hold(g_hid_lock);
+  if (in.kind == hostlink::Input::kHinge) {
+    const duo_hinge::Sample next{in.b, static_cast<duo_hinge::Posture>(in.z)};
+    const bool changed = g_hinge_source != in.source || g_hinge_panel != in.a || !g_hinge.same(next);
+    g_hinge_source = in.source;
+    g_hinge_panel = in.a;
+    g_hinge = next;
+    if (changed) {
+      logf("Duo hinge: panel=%u angle=%u posture=%u (project HID, native consumption unverified)",
+           g_hinge_panel, g_hinge.angle, static_cast<unsigned>(g_hinge.posture));
+      for (auto& d : g_hid) deliver_hinge(d);
+    }
+    return;
+  }
+  if (in.kind == hostlink::Input::kDisconnected && g_hinge_source == in.source) {
+    g_hinge = {};
+    g_hinge_source = -1;
+  }
   if (in.kind == hostlink::Input::kTouch || in.kind == hostlink::Input::kDisconnected) {
     HidService* d = hid_service_for(kUsagePageDigitizer, kUsageTouchScreen);
     if (!d) return;
@@ -2312,6 +2347,7 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
         }
         h->queue = reinterpret_cast<uint32_t*>(addr);
         h->queue[0] = kHidQueueSize;
+        deliver_hinge(*h);
       }
       out.u64(reinterpret_cast<uint64_t>(h->queue));
       out.u64(kHidQueueBytes);
@@ -2324,7 +2360,9 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
       if (kind == Kobj::kIoConnect && rq.kobj_data < g_conns.size() &&
           conforms(g_nodes[g_conns[rq.kobj_data].node], "IOHIDEventService")) {
         std::lock_guard<std::mutex> hold(g_hid_lock);
-        hid_service(g_conns[rq.kobj_data].node)->notify_port = rq.nports ? rq.ports[0] : 0;
+        HidService* h = hid_service(g_conns[rq.kobj_data].node);
+        h->notify_port = rq.nports ? rq.ports[0] : 0;
+        deliver_hinge(*h);
       }
       return true;
     case 2828: case 2821: case 2816: case 2832: case 2890: case 2851:

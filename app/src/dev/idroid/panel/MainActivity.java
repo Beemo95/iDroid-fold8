@@ -78,13 +78,16 @@ public final class MainActivity extends Activity {
         panel.setLink(link);
         watch = Device.current(this) == Device.WATCH;
         if (!watch) {
-            foldDisplay = new FoldController(this, panel, (snapshot, transition) -> {
-                // Cancel old-coordinate touches before reporting a new physical display.
-                if (transition) panel.hostDisplayChanged();
-                if (Device.current(this) == Device.DUO) {
-                    panel.selectDuoDisplay(snapshot.candidate);
-                    link.hostDisplay(snapshot);
+            foldDisplay = new FoldController(this, panel, new FoldController.Listener() {
+                @Override public void sample(FoldDisplayState.Snapshot snapshot, boolean transition) {
+                    // Cancel old-coordinate touches before reporting a new physical display.
+                    if (transition) panel.hostDisplayChanged();
+                    if (Device.current(MainActivity.this) == Device.DUO) {
+                        panel.selectDuoDisplay(snapshot.candidate);
+                        link.hostDisplay(snapshot);
+                    }
                 }
+                @Override public void hinge(byte[] packet) { link.hinge(packet); }
             });
             panel.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
                 if (r - l != oldR - oldL || b - t != oldB - oldT) foldDisplay.refresh();

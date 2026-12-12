@@ -5,6 +5,7 @@
 #include "duo_scanout.h"
 #include "duo_host_display.h"
 #include "duo_display_route.h"
+#include "duo_hinge.h"
 #include "identity.h"
 
 #include <arpa/inet.h>
@@ -68,6 +69,7 @@ struct PanelClient {
   bool host_shown = true;  // it takes the pictures the GPU's host shows itself too (under g_lock)
   duo_host_display::State display{}; // this connection only; under g_lock
   duo_display_route::Route route{};
+  duo_hinge::Sample hinge{}; // touch reader owns this
 };
 std::atomic<InputSink> g_sink{nullptr};
 std::atomic<bool> g_started{false};
@@ -148,6 +150,17 @@ void* touch_main(void* arg) {
     } else if (magic == kWheelMagic) {
       in.kind = Input::kWheel;
       memcpy(&in.y, &w[0], 4);
+    } else if (magic == duo_hinge::kMagic) {
+      const auto& guest = identity::get();
+      duo_hinge::Sample next;
+      if (!strcmp(guest.machine, "iPhone19,4") && !strcmp(guest.board, "V68AP") &&
+          duo_hinge::decode(w, next)) {
+        client->hinge = next;
+        in.kind = Input::kHinge;
+        in.a = client->route.panel;
+        in.b = next.angle;
+        in.z = static_cast<float>(next.posture);
+      } else continue;
     } else if (magic == duo_host_display::kMagic) {
       const auto& guest = identity::get();
       duo_host_display::State next;
@@ -165,7 +178,18 @@ void* touch_main(void* arg) {
           Input ended{};
           ended.kind = Input::kDisconnected;
           ended.source = fd;
-          if (InputSink sink = g_sink.load()) sink(ended);
+          if (InputSink sink = g_sink.load()) {
+            sink(ended);
+            if (client->hinge.valid()) {
+              Input hinge{};
+              hinge.kind = Input::kHinge;
+              hinge.source = fd;
+              hinge.a = selected;
+              hinge.b = client->hinge.angle;
+              hinge.z = static_cast<float>(client->hinge.posture);
+              sink(hinge);
+            }
+          }
         }
         if (changed)
           logf("Duo host display: id=%u mode=%ux%u candidate=%u (scanout selection only)", next.display_id,

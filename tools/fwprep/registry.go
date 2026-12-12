@@ -461,6 +461,10 @@ func buildRegistry(dt *dtNode, camera bool) *regNode {
 	// and volume buttons, keys of the consumer page.
 	services = append(services, hidService(id, "touchscreen", "Touchscreen", 0x0D, 0x04, vDict{{"DisplayIntegrated", vBool(true)}}))
 	services = append(services, hidService(id, "buttons", "Buttons", 0x0C, 0x01, nil))
+	if deviceDuo {
+		// Experimental project-specific vendor event, not a verified native Apple hinge ABI.
+		services = append(services, hidService(id, "hinge", "Fold Hinge", 0xff00, 1, nil))
+	}
 	// The motion sensors: the phone's (a watch's are not fed by anything yet).
 	if !watch {
 		services = append(services, motionServices(id)...)

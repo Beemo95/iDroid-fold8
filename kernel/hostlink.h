@@ -41,6 +41,8 @@
 //   Duo host display sample: u32 'IDFD', u32 Android display id, u32 short side, u32 long
 //     side, u32 geometric candidate (0 unknown, 1 cover, 2 inner). Connection-local observation
 //     selects the client's scanout, not a native guest fold event. Legacy clients need not send it.
+//   Duo hinge: u32 'IDFH', u32 version=1, u32 measured whole degrees (0xffffffff unknown),
+//     u32 posture (0 unknown, 1 closed, 2 open), u32 reserved=0. Never changes scanout selection.
 //   which pictures it takes: u32 'IDNP', u32 1, then zeros: none that the GPU's host shows
 //     itself (the display link, kernel/display_link.h), which the app that shows those has
 //     no use for. With u32 0, every picture again.
@@ -77,7 +79,7 @@ enum Sensor : int { kAccelerometer = 1, kGyro = 2, kMagnetometer = 3, kDeviceMot
 inline constexpr int kSensors = 5;
 
 struct Input {
-  enum Kind : uint32_t { kTouch, kKey, kDisconnected, kWheel, kSensor, kDeviceMotion } kind;
+  enum Kind : uint32_t { kTouch, kKey, kDisconnected, kWheel, kSensor, kDeviceMotion, kHinge } kind;
   int source;  // panel connection that owns the contact until lift or disconnect
   uint32_t a, b;  // touch: finger, phase; key: usage page << 16 | usage, down; sensor: Sensor
   float x, y, z;  // touch: x, y; wheel: y, how far; sensor: x, y, z

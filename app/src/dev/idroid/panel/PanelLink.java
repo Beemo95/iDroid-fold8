@@ -61,6 +61,7 @@ final class PanelLink {
 
     private final LinkedBlockingQueue<Pending> outgoing = new LinkedBlockingQueue<>();
     private FoldDisplayState.Snapshot hostDisplay; // guarded by this; latest state survives reconnect
+    private byte[] hingePacket; // immutable latest sensor state, guarded by this
     private volatile boolean running = true;
     private boolean started;
     private int port = PORT;
@@ -169,6 +170,11 @@ final class PanelLink {
         send(snapshot.packet());
     }
 
+    synchronized void hinge(byte[] packet) {
+        hingePacket = packet.clone();
+        send(ByteBuffer.wrap(hingePacket));
+    }
+
     private synchronized void send(ByteBuffer packet) {
         if (socket != null) outgoing.offer(new Pending(socket, packet.array()));
     }
@@ -187,6 +193,7 @@ final class PanelLink {
                     touchTime = 0;
                     socket = s;
                     if (hostDisplay != null) send(hostDisplay.packet());
+                    if (hingePacket != null) send(ByteBuffer.wrap(hingePacket));
                 }
                 // The pictures the GPU's host shows come as its buffers (DisplayLink), not here.
                 if (DisplayLink.LOADED && Device.current(context) != Device.DUO) send(packet(NO_PICTURES).putInt(1).putInt(0).putInt(0).putInt(0));
