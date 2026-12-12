@@ -90,11 +90,20 @@ int main(int argc, char** argv) {
     return ok ? 0 : 1;
   }
   if (argc == 3 && (!strcmp(argv[1], "--duo-cache-stage-check") ||
-                    !strcmp(argv[1], "--duo-cache-pac-stage-check"))) {
-    bool use_pac = !strcmp(argv[1], "--duo-cache-pac-stage-check");
+                    !strcmp(argv[1], "--duo-cache-pac-stage-check") ||
+                    !strcmp(argv[1], "--duo-cache-placement-check"))) {
+    const bool place = !strcmp(argv[1], "--duo-cache-placement-check");
+    const bool use_pac = place || !strcmp(argv[1], "--duo-cache-pac-stage-check");
     if (use_pac && !duo_pac::available()) {
       fprintf(stderr, "Duo cache: native IA/DA signing not proven\n");
       return 1;
+    }
+    // In this standalone diagnostic the process exclusively owns the guest
+    // reservation. Reserve before staging so scratch mappings cannot occupy it.
+    if (place) {
+      printf("Duo placement: reserving guest VM\n");
+      fflush(stdout);
+      vm::reserve_all();
     }
     duo_mapping::Set staged;
     duo_loader::Info info;
@@ -104,6 +113,16 @@ int main(int argc, char** argv) {
       return 1;
     }
     printf("Duo cache staged: %zu files, %zu mappings; no guest execution\n", info.files, info.mappings);
+    fflush(stdout);
+    if (place) {
+      if (!duo_loader::install_in_reserved_guest(staged) ||
+          vm::is_free(info.mh, 4) || vm::is_free(info.entry, 4)) {
+        fprintf(stderr, "Duo placement: failed (mapping or allocator)\n");
+        return 1;
+      }
+      printf("Duo cache placed: base=%#llx dyld=%#llx entry=%#llx; dynamic region and execution NOT RUN\n",
+             (unsigned long long)info.base, (unsigned long long)info.mh, (unsigned long long)info.entry);
+    }
     return 0;
   }
   {
