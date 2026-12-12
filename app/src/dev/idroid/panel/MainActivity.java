@@ -79,7 +79,7 @@ public final class MainActivity extends Activity {
         watch = Device.current(this) == Device.WATCH;
         if (!watch) foldDisplay = new FoldController(this, panel::hostDisplayChanged);
         // The watch's system has no daemon of ours to say its face is up (PanelView waits instead).
-        if (!watch) homeReady = new HomeReady(this, panel);
+        if (Device.current(this) == Device.PHONE) homeReady = new HomeReady(this, panel);
         if (watch) setContentView(withWatchCase(panel)); else setContentView(panel);
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();
         applyImmersiveMode();
@@ -323,15 +323,19 @@ public final class MainActivity extends Activity {
             boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
             Kernel.State state = Kernel.boot(app);
             int port = Kernel.panelPort;
-            if (state != Kernel.State.FAILED && port > 0) {
+            if (state == Kernel.State.RUNNING && port > 0) {
                 startLink.start(port);
-                startSound.start(port + 1);
+                if (Device.current(app) != Device.DUO) startSound.start(port + 1);
             }
             if (homeReady != null) homeReady.start();  // after the boot: a new one has removed what the last said
-            if (state == Kernel.State.FAILED)
-                panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
-                        app.getString(R.string.status_failed_detail));
-            else if (first) {
+            if (state != Kernel.State.RUNNING) {
+                String why = Kernel.why(app);
+                panel.showFailure(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
+                        why != null ? why : app.getString(R.string.status_failed_detail));
+            } else if (Device.current(app) == Device.DUO) {
+                panel.clearFailure();
+                panel.setStatus(app.getString(R.string.duo_waiting_frame), app.getString(R.string.duo_waiting_frame_detail));
+            } else if (first) {
                 panel.clearFailure();  // a first boot on its way is not the failure the last one left
                 panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
             }

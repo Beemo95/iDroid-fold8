@@ -82,7 +82,7 @@ final class Kernel {
         PanelGeometry panel = PanelConfig.forBoot(c);
         java.util.List<String> gpu = duo ? java.util.Collections.emptyList() : Gpu.start(c, home, panel);
         cmd.addAll(gpu);
-        if (phone && gpu.isEmpty()) {
+        if ((phone || duo) && gpu.isEmpty()) {
             // Drawn on the CPU, going Home from an app can abort backboardd ("found !=
             // slist->end ()", push_surface, ogl-context.cpp, under
             // CA::OGL::AsynchronousNode::retain_surface), and SpringBoard starts again. It
@@ -169,9 +169,13 @@ final class Kernel {
             f.readFully(b);
             String[] lines = new String(b, java.nio.charset.StandardCharsets.UTF_8).split("\n");
             String recent = null;
+            boolean duo = Device.current(c) == Device.DUO;
             for (int i = lines.length - 1; i >= 0; i--) {
                 String line = lines[i].trim();
                 if (line.isEmpty()) continue;
+                if (duo && (line.contains("Duo experimental boot:") || line.contains("Duo exec:") ||
+                        line.contains("Duo exec cache:") || line.contains("Duo identity mismatch") ||
+                        line.contains("unsupported/trapped PAuth_LR"))) return shorten(line);
                 if (!(line.contains("guest breakpoint") || line.contains("exits, status")
                         || line.contains("panic") || line.contains("abort")))
                     continue;

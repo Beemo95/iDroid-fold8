@@ -184,4 +184,6 @@
     <string name="fold8_diagnostics_open">Open settings and diagnostic logs</string>
     <string name="duo_local_only">Experimental iPhone Duo: select the local iPhone19,4 iOS 27.2.1 (24B91034) IPSW. Automatic download is not available. Failed installs are retained for diagnostics; CPU compatibility and first boot are not yet verified.</string>
     <string name="duo_cpu_render">iPhone Duo currently uses the experimental CPU rendering path. GPU acceleration is not enabled.</string>
+    <string name="duo_waiting_frame">Starting iPhone Duo</string>
+    <string name="duo_waiting_frame_detail">Waiting for the first CPU-rendered frame. Home Screen readiness is not verified.</string>
 </resources>

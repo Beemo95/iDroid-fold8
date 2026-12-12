@@ -181,4 +181,6 @@
     <string name="fold8_diagnostics_open">打开设置和诊断日志</string>
     <string name="duo_local_only">实验性 iPhone Duo：请选择本地 iPhone19,4 iOS 27.2.1（24B91034）IPSW。暂不支持自动下载。失败的安装将保留用于诊断；CPU 兼容性及首次启动尚未验证。</string>
     <string name="duo_cpu_render">iPhone Duo 当前使用实验性 CPU 渲染路径，尚未启用 GPU 加速。</string>
+    <string name="duo_waiting_frame">正在启动 iPhone Duo</string>
+    <string name="duo_waiting_frame_detail">等待首个 CPU 渲染帧。尚未验证主屏幕是否就绪。</string>
 </resources>

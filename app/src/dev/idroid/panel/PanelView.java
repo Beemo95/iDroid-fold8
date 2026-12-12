@@ -89,6 +89,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private static final long QUIET_MS = 300, MOVING_MS = 1500, NO_FRAMES_MS = 3000;
 
     private final Object lock = new Object();
+    private final boolean duo;
+    private final DuoFrameState duoFrame = new DuoFrameState();
     private Bitmap frame;              // guarded by lock
     private boolean surfaceReady;      // guarded by lock
     private volatile boolean panelOn = true;
@@ -142,6 +144,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     PanelView(Context context) {
         super(context);
         Device device = Device.current(context);
+        duo = device == Device.DUO;
         defaultAspect = device.aspect;
         watch = device == Device.WATCH;
         readyAtLatest = watch ? WATCH_READY_MS : READY_AT_LATEST_MS;
@@ -299,7 +302,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 panelHeight = frame.getHeight();
             }
         }
-        if (panelWidth == 0 && !watch) {
+        if (panelWidth == 0 && !watch && !duo) {
             // Hardware rendering: the pictures go to the layer, not through the link's frames, so
             // the shape is the one the host's pictures carry, which is the guest's panel. Without
             // it the panel keeps the shape Device gives: the iPhone's, however the guest draws.
@@ -361,7 +364,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      * themselves, and WatchCase, which looks again while it is turned, straightens its case.
      */
     boolean canPose() {
-        return DisplayLink.frames() == layerFramesAtBoot;
+        return duo || DisplayLink.frames() == layerFramesAtBoot;
     }
 
     /** Every touch iOS has of this view ends, cancelled where it last was; the side button held by one, too. */
@@ -419,7 +422,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         }
         // A failure keeps the layer hidden here too: a relayout or a power update must not
         // bring it back over the reason.
-        DisplayLink.alpha(this, failed ? 0 : alpha);
+        DisplayLink.alpha(this, failed || duo ? 0 : alpha);
         DisplayLink.panel(this, l, t, w, h, panelOn);
     }
 
@@ -468,7 +471,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             }
             // A failure shows nothing of the GPU's own layer, whatever the link says it has
             // ready: the reason is the screen.
-            DisplayLink.alpha(this, failed ? 0 : alpha);
+            DisplayLink.alpha(this, failed || duo ? 0 : alpha);
             refreshGestureExclusion();
         }
     }
@@ -507,7 +510,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      */
     void layoutByFrameSize() {
         long size = DisplayLink.frameSize();
-        if (size == 0 || size == laidOutSize || watch) return;
+        if (size == 0 || size == laidOutSize || watch || duo) return;
         if (getWidth() <= 0 || getHeight() <= 0) return;
         layoutScreen(getWidth(), getHeight());
     }
@@ -550,6 +553,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** The Apple logo is gone from iOS's screen, the Home Screen there (class comment). Holds lock. */
     private boolean homeShown(long now) {
+        if (duo) return duoFrame.visible(); // display first scanout; not a Home Screen assertion
         if (!ready) return true;  // up without a word (READY_AT_LATEST_MS): no telling
         long frames = DisplayLink.frames() + linkFrames;
         if (frames != framesSeen) {
@@ -563,6 +567,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** iOS is there with its Home Screen (or should be by now). Holds lock. */
     private boolean up(long now) {
+        if (duo) return duoFrame.visible();
         return connected && (ready || now - connectedAt >= readyAtLatest);
     }
 
@@ -610,18 +615,24 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     // ---- the link (its reader thread) ----
 
     @Override
-    public void onFrame(int width, int height, ByteBuffer pixels) {
+    public void onFrame(PanelLink source, int width, int height, ByteBuffer pixels) {
         boolean resized = false;
+        boolean firstDuoFrame = false;
         synchronized (lock) {
+            if (link != source || !connected || !DuoFrameState.validSize(width, height, pixels.remaining())) return;
             if (frame == null || frame.getWidth() != width || frame.getHeight() != height) {
                 frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
                 resized = true;
             }
             frame.copyPixelsFromBuffer(pixels);
             ++linkFrames;
+            if (duo) firstDuoFrame = duoFrame.frame();
         }
+        if (firstDuoFrame)
+            android.util.Log.i("iDroid", "Duo first CPU scanout " + width + "x" + height + "; Home Screen not verified");
         if (resized) layoutScreen(getWidth(), getHeight());
         draw();
+        if (firstDuoFrame) post(this::keepMoving);
     }
 
     @Override
@@ -670,10 +681,18 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             long now = SystemClock.uptimeMillis();
             boolean wasUp = up(now);
             connected = isConnected;
+            if (duo) {
+                duoFrame.connection(isConnected);
+                frame = null; // no stale image can make a reconnect look ready
+                if (!isConnected) {
+                    waking = false;
+                    splashFade = 0;
+                }
+            }
             connectedAt = now;
             if (wasUp) downSince = now;
         }
-        if (isConnected) postDelayed(() -> { draw(); keepMoving(); }, readyAtLatest);
+        if (isConnected && !duo) postDelayed(() -> { draw(); keepMoving(); }, readyAtLatest);
         if (!isConnected) java.util.Arrays.fill(pointerOfFinger, -1);
         draw();
         post(this::keepMoving);
@@ -831,7 +850,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     boolean showsIos() {
         if (link == null || !panelOn || waking) return false;
         synchronized (lock) {
-            return connected && splashStart == 0;
+            return !failed && connected && splashStart == 0 && (!duo || duoFrame.visible());
         }
     }
 
@@ -907,6 +926,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (link == null) return false;
         int action = e.getActionMasked();
         synchronized (lock) {
+            if (duo && (failed || !duoFrame.visible())) return true;
             if (splashStart != 0) {  // the animation covers the panel: iOS gets no touch it cannot show
                 if (up(SystemClock.uptimeMillis()) && splashFade == 0 && action == MotionEvent.ACTION_DOWN) {
                     splashFade = SystemClock.uptimeMillis();  // iOS is up: one cuts the story short
