@@ -20,6 +20,7 @@
 #include "commpage.h"
 #include "loader.h"
 #include "duo_loader.h"
+#include "duo_pac.h"
 #include "log.h"
 #include "path.h"
 #include "signals.h"
@@ -76,13 +77,23 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Diagnostic only, before guest initialization or seccomp. No signer is
-  // installed yet; authenticated fixups must fail, not be silently stripped.
-  if (argc == 3 && !strcmp(argv[1], "--duo-cache-stage-check")) {
+  // Diagnostics only, before guest initialization or seccomp.
+  if (argc == 2 && !strcmp(argv[1], "--duo-pac-check")) {
+    bool ok = duo_pac::available();
+    printf("Native IA/DA PAC round trip: %s\n", ok ? "pass" : "not proven");
+    return ok ? 0 : 1;
+  }
+  if (argc == 3 && (!strcmp(argv[1], "--duo-cache-stage-check") ||
+                    !strcmp(argv[1], "--duo-cache-pac-stage-check"))) {
+    bool use_pac = !strcmp(argv[1], "--duo-cache-pac-stage-check");
+    if (use_pac && !duo_pac::available()) {
+      fprintf(stderr, "Duo cache: native IA/DA signing not proven\n");
+      return 1;
+    }
     duo_mapping::Set staged;
     duo_loader::Info info;
     std::string error;
-    if (!duo_loader::prepare(argv[2], staged, info, nullptr, nullptr, error)) {
+    if (!duo_loader::prepare(argv[2], staged, info, use_pac ? duo_pac::sign : nullptr, nullptr, error)) {
       fprintf(stderr, "Duo cache stage check: %s\n", error.c_str());
       return 1;
     }

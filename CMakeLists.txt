@@ -20,6 +20,8 @@ add_executable(ikernel
   kernel/duo_loader.cpp
   kernel/duo_placement.cpp
   kernel/duo_guest_placement.cpp
+  kernel/duo_pac.cpp
+  kernel/duo_pac.S
   kernel/commpage.cpp
   kernel/path.cpp
   kernel/identity.cpp
