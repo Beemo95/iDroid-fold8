@@ -29,7 +29,7 @@ import java.util.zip.ZipOutputStream;
 final class LogShare {
     private static final long LOG_TAIL = 16L << 20, LOGCAT_TAIL = 4L << 20, CRASH_TAIL = 1L << 20;
     private static final int CRASH_REPORTS = 30;
-    private static final String[] LOGS = {"ikernel.log", "gpu-host.log", "gpu-probe.log", "fwprep.log", "fwprep-progress.log", "fwprep-job.log", "fwprep-registry.log", "duo-status.txt"};
+    private static final String[] LOGS = {"ikernel.log", "gpu-host.log", "gpu-probe.log", "fwprep.log", "fwprep-progress.log", "fwprep-job.log", "fwprep-registry.log", "duo-registry-refresh.log", "duo-status.txt"};
     private static final String[] SETTINGS = {"ikernel.args", "ikernel.run", "gpu-host.args"};
     private static final String[] CRASH_DIRS = {
         "root/private/var/mobile/Library/Logs/CrashReporter", "root/private/var/root/Library/Logs/CrashReporter",
@@ -56,6 +56,10 @@ final class LogShare {
             if (duoReport != null) text(out, "fold8-diagnostics.txt", duoReport);
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
             for (String name : SETTINGS) tail(out, name, new File(home, name), LOG_TAIL);
+            if (Device.current(c) == Device.DUO) {
+                File registry = new File(home, "root/System/Library/Caches/idroid");
+                tail(out, "duo-registry.version", new File(registry, "registry.version"), 1024);
+            }
             logcat(out);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
         }

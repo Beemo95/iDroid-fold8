@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# No firmware or physical device is required for these gates.
+name: Fold8 integration checks
+
+on:
+  push:
+    branches: [fold8/dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: fold8-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Protocol and app-state regression tests
+        run: sh scripts/test-fold8-host.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+      - name: Firmware prep tests
+        working-directory: tools/fwprep
+        run: |
+          go vet ./...
+          go test ./...
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+      - name: Android SDK and NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Android kernel
+        run: scripts/build.sh
+      - name: Android firmware prep
+        run: scripts/build-fwprep.sh android
+      - name: Compile all app Java and resources
+        run: |
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          O=build/fold8-app-check
+          mkdir -p "$O/classes" "$O/gen" "$O/dex"
+          "$BT/aapt2" compile --dir app/res -o "$O/res.zip"
+          "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest app/AndroidManifest.xml --java "$O/gen" --version-code 1 --version-name check "$O/res.zip"
+          javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/classes" $(find app/src "$O/gen" -name '*.java')
+          "$BT/d8" --lib "$JAR" --min-api 26 --output "$O/dex" $(find "$O/classes" -name '*.class')
+          test -s "$O/dex/classes.dex"
+      - name: Native Android panel and probe
+        run: |
+          CC="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+          O=build/fold8-app-check
+          "$CC" -O2 -Wall -Wextra -shared -fPIC -o "$O/libidroidpanel.so" app/jni/display.c -landroid -lnativewindow -llog -ldl
+          "$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/libidroidrelay.so" tools/display-relay.c
+          "$CC" -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie -o "$O/libduoprobe.so" tools/duo-probe/main.c tools/duo-probe/fixtures.S
