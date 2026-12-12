@@ -21,6 +21,17 @@ extern uint64_t duo_pacb(uint64_t, uint64_t, uint64_t);
 extern uint64_t duo_paca_bad_site(uint64_t, uint64_t, uint64_t);
 extern uint64_t duo_pacb_bad_site(uint64_t, uint64_t, uint64_t);
 
+extern uint64_t duo_lr_aut_a(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_aut_b(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_reg_aut_a(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_reg_aut_b(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_reg_ret_a(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_reg_ret_b(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_hint_a(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_hint_b(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_regs_a(uint64_t, uint64_t, uint64_t);
+extern uint64_t duo_lr_regs_b(uint64_t, uint64_t, uint64_t);
+
 enum outcome { MATCH, MISMATCH, ILLEGAL, FAULT, ERROR };
 static enum outcome run(const char *name, fixture fn, uint64_t a, uint64_t b,
                         uint64_t c, uint64_t expected) {
@@ -69,6 +80,21 @@ int main(void) {
     enum outcome bad_b = b == MATCH ? run("pacb_wrong_site", duo_pacb_bad_site, 0, 0, 0, 37) : ERROR;
     int cpa = add == MATCH && sub == MATCH && madd == MATCH && msub == MATCH;
     int pac = a == MATCH && b == MATCH && bad_a == FAULT && bad_b == FAULT;
+    const struct { const char *name; fixture fn; } lr_cases[] = {
+        {"duo_lr_aut_a", duo_lr_aut_a},
+        {"duo_lr_aut_b", duo_lr_aut_b},
+        {"duo_lr_reg_aut_a", duo_lr_reg_aut_a},
+        {"duo_lr_reg_aut_b", duo_lr_reg_aut_b},
+        {"duo_lr_reg_ret_a", duo_lr_reg_ret_a},
+        {"duo_lr_reg_ret_b", duo_lr_reg_ret_b},
+        {"duo_lr_hint_a", duo_lr_hint_a},
+        {"duo_lr_hint_b", duo_lr_hint_b},
+        {"duo_lr_regs_a", duo_lr_regs_a},
+        {"duo_lr_regs_b", duo_lr_regs_b},
+    };
+    for (unsigned i = 0; i < sizeof lr_cases / sizeof lr_cases[0]; ++i) {
+        if (run(lr_cases[i].name, lr_cases[i].fn, 0, 0, 0, 37) != MATCH) pac = 0;
+    }
     printf("native_scalar_cpa=%s\nnative_pauth_lr=%s\n", cpa ? "pass" : "not_proven", pac ? "pass" : "not_proven");
     // No guest boot implied. Nonzero means at least one required case was not proven.
     return cpa && pac ? 0 : 1;

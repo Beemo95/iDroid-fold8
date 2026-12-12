@@ -26,6 +26,7 @@
 
 #include "commpage.h"
 #include "duo_pac_policy.h"
+#include "duo_pauth_lr.h"
 #include "identity.h"
 #include "isa_compat.h"
 #include "kevent.h"
@@ -633,6 +634,15 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
     case SIGILL:
       if (si->si_code == ILL_ILLOPC && isa_compat::emulate(uc)) return;
       if (emulate_sysreg(uc)) return;
+      if (duo_pac_policy::native_guest() && si->si_code == ILL_ILLOPC) {
+        uint32_t word = 0;
+        if (read_guest(pc, &word, sizeof word)) {
+          const auto lr = duo_pauth_lr::decode(word);
+          if (lr.name) {
+            logf("ikernel: unsupported/trapped PAuth_LR %s (%#x); no compatible fallback", lr.name, word);
+          }
+        }
+      }
       crash_report(sig, si, uc, "illegal instruction");
       break;
     case SIGTRAP:
