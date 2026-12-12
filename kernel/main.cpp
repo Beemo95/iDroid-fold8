@@ -14,6 +14,8 @@
 #include <string>
 
 #include "battery.h"
+#include "darwin.h"
+#include "torch.h"
 #include "gpu.h"
 #include "hostlink.h"
 #include "identity.h"
@@ -51,8 +53,8 @@ namespace {
 void usage() {
   fprintf(stderr,
           "usage: ikernel --root DIR [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
-          "[--panel WxH@PPI] [--panel-port N] [--refresh HZ] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
-          "[--scratch DIR] [--battery-socket PATH] [--duo-experimental] [--duo-gpu-apps | --duo-gpu-compositor] "
+          "[--phone-display WxH@SCALE] [--panel WxH[@PPI]] [--touch-rotate DEG] [--panel-port N] [--refresh HZ] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
+          "[--scratch DIR] [--battery-socket PATH] [--torch-socket PATH] [--duo-experimental] [--duo-gpu-apps | --duo-gpu-compositor] "
           "/guest/program [args...]\n");
   exit(2);
 }
@@ -186,6 +188,8 @@ int main(int argc, char** argv) {
     sigaction(SIGSYS, &sa, nullptr);
   }
   const char* root = nullptr;
+  const char* display = nullptr;
+  const char* torch_socket = nullptr;
   const char* gpu_record = nullptr;
   const char* gpu_host = nullptr;
   const char* scratch = nullptr;
@@ -226,7 +230,13 @@ int main(int argc, char** argv) {
       probe_add(addr, hits, reg, off, off2);
     }
     else if (!strcmp(argv[i], "--pid") && i + 1 < argc) first_pid = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--phone-display") && i + 1 < argc) display = argv[++i];
     else if (!strcmp(argv[i], "--panel") && i + 1 < argc) panel_spec = argv[++i];
+    else if (!strcmp(argv[i], "--torch-socket") && i + 1 < argc) torch_socket = argv[++i];
+    else if (!strcmp(argv[i], "--touch-rotate") && i + 1 < argc) {
+      const int deg = atoi(argv[++i]);
+      if (deg == 0 || deg == 90 || deg == 180 || deg == 270) iokit::g_touch_rotate = deg;
+    }
     else if (!strcmp(argv[i], "--panel-port") && i + 1 < argc) hostlink::g_port = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--battery-socket") && i + 1 < argc) battery_socket = argv[++i];
     else if (!strcmp(argv[i], "--refresh") && i + 1 < argc) {
@@ -282,16 +292,34 @@ int main(int argc, char** argv) {
   } else if (duo_experimental || duo_gpu_apps || duo_gpu_compositor) {
     fatal("--duo-experimental requires the pinned V68AP root");
   }
+  if (display) {
+    if (!identity::configure_display(display)) usage();
+    const auto& phone = identity::get();
+    iokit::g_panel_width = phone.panel_width;
+    iokit::g_panel_height = phone.panel_height;
+    iokit::g_panel_ppi = phone.panel_ppi;
+  }
   if (panel_spec) {
     uint32_t w = 0, h = 0, ppi = 0;
     int end = 0;
-    // Bound each parsed integer before validation, so malformed/overflowing input
-    // cannot turn into a small valid panel.
-    if (sscanf(panel_spec, "%4ux%4u@%4u%n", &w, &h, &ppi, &end) != 3 ||
-        panel_spec[end] != '\0' || !identity::override_phone_panel(w, h, ppi))
-      usage();
-    logf("ikernel: phone panel %ux%u@%u", w, h, ppi);
+    const int n = sscanf(panel_spec, "%4ux%4u@%4u%n", &w, &h, &ppi, &end);
+    if (n != 3) {
+      end = 0;
+      if (sscanf(panel_spec, "%4ux%4u%n", &w, &h, &end) != 2 ||
+          panel_spec[end] != '\0') usage();
+      ppi = identity::get().panel_ppi;
+    } else if (panel_spec[end] != '\0') usage();
+    if (guest_mode == duo_pac_policy::Mode::native) usage();
+    if (identity::phone()) {
+      if (!identity::override_phone_panel(w, h, ppi)) usage();
+    } else if (w < 320 || w > 4096 || h < 320 || h > 4096 || ppi < 120 || ppi > 1000) usage();
+    iokit::g_panel_width = w;
+    iokit::g_panel_height = h;
+    iokit::g_panel_ppi = ppi;
+    logf("ikernel: panel %ux%u@%u", w, h, ppi);
   }
+  // Determine System-volume seal policy from the host-selected guest root.
+  darwin::g_macos_ssv = identity::mac();
   {
     // The volume link's socket, beside the root (the app's files directory): a filesystem
     // socket there is this app's alone, its directory being 0700.
@@ -314,10 +342,13 @@ int main(int argc, char** argv) {
     }
   }
   shm::init();
+  iokit::init_panel_power();
   battery::init();  // before the first fork: every guest process reads the same report
   iokit::init();
   if (battery_socket && hostlink::serve_battery(battery_socket) && !battery::wait_for_report())
     logf("ikernel: battery link: no initial reading");
+  torch::init();
+  if (torch_socket) hostlink::serve_torch(torch_socket);
   // launchd is pid 1; other first programs (tests) get an ordinary pid, since pid 1
   // makes dyld point stdin/stdout/stderr at /dev/null.
   if (first_pid < 0) first_pid = strcmp(program, "/sbin/launchd") == 0 ? 1 : 100;
