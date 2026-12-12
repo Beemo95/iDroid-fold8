@@ -33,6 +33,8 @@ void map_shared_cache(const char* guest_dir);
 // remaps the writable subcache data segments; otherwise performs a full vm::reset +
 // map_shared_cache.
 void reset_and_map_shared_cache(const char* guest_dir);
+// Duo exec always rebuilds signed private mappings; no legacy cache reuse.
+void reset_duo_state();
 
 struct Image {
   uint64_t mh = 0;  // address of the image's mach_header_64

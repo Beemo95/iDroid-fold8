@@ -25,6 +25,7 @@
 #include "duo_entry.h"
 #include "duo_pac.h"
 #include "duo_pac_policy.h"
+#include "duo_gate.h"
 #include "log.h"
 #include "path.h"
 #include "signals.h"
@@ -50,7 +51,7 @@ void usage() {
   fprintf(stderr,
           "usage: ikernel --root DIR [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
           "[--panel WxH@PPI] [--panel-port N] [--refresh HZ] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
-          "[--scratch DIR] [--battery-socket PATH] "
+          "[--scratch DIR] [--battery-socket PATH] [--duo-experimental] "
           "/guest/program [args...]\n");
   exit(2);
 }
@@ -190,6 +191,7 @@ int main(int argc, char** argv) {
   const char* battery_socket = nullptr;
   const char* panel_spec = nullptr;
   int first_pid = -1;
+  bool duo_experimental = false;
   const char* envs[64];
   int nenv = 0;
   envs[nenv++] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
@@ -197,7 +199,8 @@ int main(int argc, char** argv) {
   envs[nenv++] = "TMPDIR=/tmp/";
   int i = 1;
   for (; i < argc && argv[i][0] == '-'; ++i) {
-    if (!strcmp(argv[i], "--root") && i + 1 < argc) root = argv[++i];
+    if (!strcmp(argv[i], "--duo-experimental")) duo_experimental = true;
+    else if (!strcmp(argv[i], "--root") && i + 1 < argc) root = argv[++i];
     else if (!strcmp(argv[i], "--log") && i + 1 < argc) g_log_mask |= parse_log(argv[++i]);
     else if (!strcmp(argv[i], "-e") && i + 1 < argc && nenv < 62) envs[nenv++] = argv[++i];
     else if (!strcmp(argv[i], "--guest-env") && i + 1 < argc && proc::g_nguest_env < 16)
@@ -250,6 +253,22 @@ int main(int argc, char** argv) {
   log_init();
   if (scratch) path::set_shm_parent(scratch);
   path::set_root(root);
+  const auto& guest = identity::get();
+  const auto guest_mode = duo_pac_policy::mode(guest.machine, guest.board);
+  if (guest_mode == duo_pac_policy::Mode::invalid)
+    fatal("Duo identity mismatch");
+  if (guest_mode == duo_pac_policy::Mode::native) {
+    if (!duo_experimental) fatal("V68AP requires explicit --duo-experimental");
+    if (strcmp(guest.os_version, "27.2.1") || strcmp(guest.os_build, "24B91034"))
+      fatal("Duo experimental boot: unsupported firmware");
+    // Before shared memory initialization or guest signal handlers, verify the
+    // native instructions and key lifecycle in isolated host child processes.
+    if (!duo_pac_policy::lifecycle_check() || !duo_gate::native_check())
+      fatal("Duo experimental boot: native CPU/PAC compatibility not proven");
+    logf("Duo experimental native gate passed; guest execution remains unverified");
+  } else if (duo_experimental) {
+    fatal("--duo-experimental requires the pinned V68AP root");
+  }
   if (panel_spec) {
     uint32_t w = 0, h = 0, ppi = 0;
     int end = 0;

@@ -24,6 +24,9 @@
 #include "commpage.h"
 #include "darwin.h"
 #include "duo_pac_policy.h"
+#include "duo_runtime.h"
+#include "duo_macho.h"
+#include "duo_entry.h"
 #include "ipc.h"
 #include "kevent.h"
 #include "loader.h"
@@ -280,10 +283,19 @@ void exec_image(const char* path_in, const char* const* argv_in, const char* con
   ILOG(kLoad, "exec %s: fd0 %s", path_buf, fcntl(0, F_GETFD) >= 0 ? "open" : "closed");
   iosurface::reset();
   gpu::reset();
-  loader::reset_and_map_shared_cache(loader::shared_cache_dir());
+  const bool duo = duo_pac_policy::native_guest();
+  if (duo) {
+    loader::reset_duo_state();
+    std::string error;
+    if (!duo_runtime::prepare(loader::g_cache, error)) fatal("Duo exec cache: %s", error.c_str());
+  } else {
+    loader::reset_and_map_shared_cache(loader::shared_cache_dir());
+  }
   commpage::install();
   loader::Image exe;
-  if (int e = loader::map_executable(path_buf, &exe)) {
+  const int load_error = duo ? (duo_macho::map_image(path_buf, 2, exe) ? 0 : 8)
+                             : loader::map_executable(path_buf, &exe);
+  if (int e = load_error) {
     logf("ikernel: cannot load %s: errno %d", path_buf, e);
     on_exit(127 << 8);
     _exit(127);
@@ -312,10 +324,21 @@ void exec_image(const char* path_in, const char* const* argv_in, const char* con
   th->suspend_count = 0;
   th->stopped = 0;
 
-  uint64_t lo, hi;
-  uint64_t sp = loader::build_stack(exe, path_buf, argc, argv, envp, &lo, &hi, th->thread_port);
+  uint64_t sp = 0;
   loader::Image dyld;
-  if (int e = loader::map_dylinker("/usr/lib/dyld", &dyld)) fatal("cannot load dyld: errno %d", e);
+  if (duo) {
+    if (!th->thread_port || !duo_entry::prepare_stack(exe, loader::g_cache, path_buf, th->thread_port, sp, argv, envp))
+      fatal("Duo exec: cannot construct initial stack");
+    if (!duo_macho::map_image("/usr/lib/dyld", 7, dyld))
+      fatal("Duo exec: cannot map standalone dyld");
+    if (!duo_pac_policy::guest_thread_ok()) fatal("Duo exec: native PAC domain changed before entry");
+    logf("Duo experimental entry: %s pc=%#llx sp=%#llx thread=%u", path_buf,
+         (unsigned long long)dyld.entry, (unsigned long long)sp, th->thread_port);
+  } else {
+    uint64_t lo, hi;
+    sp = loader::build_stack(exe, path_buf, argc, argv, envp, &lo, &hi, th->thread_port);
+    if (int e = loader::map_dylinker("/usr/lib/dyld", &dyld)) fatal("cannot load dyld: errno %d", e);
+  }
 
   // posix_spawn with START_SUSPENDED: hold until task_resume/pid_resume.
   while (true) {

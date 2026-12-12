@@ -63,6 +63,8 @@ lr_fixture duo_lr_reg_ret_a, 0xdac1a3fe, 0xd65f0be1, 1
 lr_fixture duo_lr_reg_ret_b, 0xdac1a7fe, 0xd65f0fe1, 1
 lr_fixture duo_lr_hint_a, 0xd503233f, 0x5500005f, 0, 0, 1
 lr_fixture duo_lr_hint_b, 0xd503237f, 0x5520005f, 0, 0, 1
+lr_fixture duo_lr_hint_bad_a, 0xd503233f, 0x5500003f, 0, 0, 1
+lr_fixture duo_lr_hint_bad_b, 0xd503237f, 0x5520003f, 0, 0, 1
 
 .macro lr_regs name, sign, auth
 .global \name
@@ -72,11 +74,16 @@ lr_fixture duo_lr_hint_b, 0xd503237f, 0x5520005f, 0, 0, 1
     mov x16, sp
     adr x15, \name
     .inst \sign
+    cmp x17, x30
+    b.eq .Lunchanged\@
     .inst \auth
     cmp x17, x30
     mov w0, #0
     mov w1, #37
     csel w0, w1, w0, eq
+    ret
+.Lunchanged\@:
+    mov w0, #0
     ret
 .size \name, .-\name
 .endm

@@ -67,5 +67,6 @@ namespace idroid::loader { struct Image; struct SharedCache; }
 namespace idroid::duo_entry {
 // Exclusive VM initialization. A failure requires abandoning the prepared VM.
 bool prepare_stack(const loader::Image& exe, const loader::SharedCache& cache,
-                   const char* program, uint32_t thread_port, uint64_t& sp);
+                   const char* program, uint32_t thread_port, uint64_t& sp,
+                   const char* const* argv = nullptr, const char* const* envp = nullptr);
 }

@@ -9,9 +9,23 @@
 
 namespace idroid::duo_entry {
 bool prepare_stack(const loader::Image& exe, const loader::SharedCache& cache,
-                   const char* program, uint32_t thread_port, uint64_t& sp) {
+                   const char* program, uint32_t thread_port, uint64_t& sp,
+                   const char* const* argv, const char* const* envp) {
   if (!program || !*program || !exe.mh || !cache.base ||
       !vm::is_free(kStackLo-vm::kPage,kStackSize+vm::kPage)) return false;
+  std::vector<std::string> args, env;
+  auto copy=[](const char* const* src,std::vector<std::string>& dst) {
+    if (!src) return true;
+    for (size_t i=0;src[i];++i) {
+      if (i==4096 || strnlen(src[i],4097)>4096) return false;
+      dst.emplace_back(src[i]);
+    }
+    return true;
+  };
+  if(!copy(argv,args) || !copy(envp,env)) return false;
+  if(!argv) args.emplace_back(program);
+  if(!envp) env={"PATH=/usr/bin:/bin:/usr/sbin:/sbin","HOME=/var/root","TMPDIR=/tmp/"};
+  if(args.empty()) return false;
   uint64_t rnd[4];
   auto* entropy=reinterpret_cast<uint8_t*>(rnd);
   size_t left=sizeof rnd;
@@ -35,7 +49,7 @@ bool prepare_stack(const loader::Image& exe, const loader::SharedCache& cache,
       "executable_boothash=0000000000000000000000000000000000000000","arm64e_abi=os",port,guard,malloc_entropy};
   auto* dst=reinterpret_cast<uint8_t*>(kStackLo);
   if(mprotect(dst,kStackSize,PROT_READ|PROT_WRITE)) return false;
-  if(!pack(dst,kStackSize,kStackLo,exe.mh,{program},{"PATH=/usr/bin:/bin:/usr/sbin:/sbin","HOME=/var/root","TMPDIR=/tmp/"},apple,sp)) return false;
+  if(!pack(dst,kStackSize,kStackLo,exe.mh,args,env,apple,sp)) return false;
   vm::mark(kStackLo-vm::kPage,kStackSize+vm::kPage,true);
   return true;
 }

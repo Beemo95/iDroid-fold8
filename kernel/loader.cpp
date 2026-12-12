@@ -559,6 +559,16 @@ const char* known_path(uint64_t dev, uint64_t ino) {
   return nullptr;
 }
 
+void reset_duo_state() {
+  vm::reset();
+  vm::set_ro_cache_ranges(nullptr, 0);
+  g_cache = SharedCache{};
+  g_nknown = 0;
+  g_nwr_files = g_nwr_maps = g_nro_ranges = 0;
+  g_cache_ready = g_cache_overflow = false;
+  g_cache_dir[0] = 0;
+}
+
 const char* shared_cache_dir() {
   // iOS keeps the cache in the OS cryptex; watchOS has none and keeps it on the System volume.
   static const char* const kDirs[] = {"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld",

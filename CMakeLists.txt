@@ -22,6 +22,8 @@ add_executable(ikernel
   kernel/duo_runtime.cpp
   kernel/duo_macho.cpp
   kernel/duo_entry.cpp
+  kernel/duo_gate.cpp
+  tools/duo-probe/fixtures.S
   kernel/duo_placement.cpp
   kernel/duo_guest_placement.cpp
   kernel/duo_pac.cpp
