@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <initializer_list>
 #include <cstdlib>
 #include <cstring>
 
@@ -16,6 +17,7 @@ namespace {
 
 Identity g_id;
 bool g_loaded = false;
+unsigned g_scale = 3;
 
 void set(char* dst, size_t cap, const char* v) { snprintf(dst, cap, "%s", v); }
 
@@ -63,6 +65,28 @@ const Identity& get() {
   return g_id;
 }
 
+unsigned display_scale() { return g_scale; }
+
+bool configure_display(const char* spec) {
+  if (!phone()) return false;
+  // Accept only the phone layouts offered by the app. No changes to the stored identity.
+  for (unsigned points : {320u, 346u, 390u, 460u, 520u}) {
+    for (unsigned scale : {2u, 3u}) {
+      unsigned w = points * scale, h = 2 * ((points * 422 + 195) / 390) * scale;
+      char mode[32];
+      snprintf(mode, sizeof mode, "%ux%u@%u", w, h, scale);
+      if (strcmp(spec, mode)) continue;
+      g_id.panel_width = w;
+      g_id.panel_height = h;
+      g_id.panel_ppi = (460 * w + 585) / 1170;
+      g_scale = scale;
+      return true;
+    }
+  }
+  return false;
+}
+
+
 bool override_phone_panel(uint32_t width, uint32_t height, uint32_t ppi) {
   if (!phone() || width < 320 || width > 8192 || height < 320 || height > 8192 ||
       (width & 1u) || (height & 1u) || ppi < 72 || ppi > 1000)
@@ -74,5 +98,9 @@ bool override_phone_panel(uint32_t width, uint32_t height, uint32_t ppi) {
 }
 
 bool phone() { return strncmp(get().machine, "iPhone", 6) == 0; }
+bool watch() { return strncmp(get().machine, "Watch", 5) == 0; }
+bool mac() { return strncmp(get().machine, "Mac", 3) == 0; }
+
+bool ios() { return phone() || strncmp(get().machine, "iPad", 4) == 0; }
 
 }  // namespace idroid::identity
