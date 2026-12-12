@@ -211,7 +211,7 @@ bool prepare(const char* directory,duo_mapping::Set& out,Info& info,
   }
   duo_mapping::Set staged;
   std::string staging_error;
-  if (!staged.prepare(specs,next.base,next.end,signer,context,&staging_error)) {
+  if (!staged.prepare(specs,next.base,next.end,signer,context,&staging_error,vm::kGuestHi)) {
     error="private cache staging failed: "+staging_error;
     return false;
   }

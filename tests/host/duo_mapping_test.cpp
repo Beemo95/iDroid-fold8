@@ -65,6 +65,9 @@ int main() {
   std::vector<uint8_t> check(raw.size());
   assert(pread(fd,check.data(),check.size(),0) == static_cast<ssize_t>(check.size()));
   assert(check == raw);
+  // Ordinary fixup policy never changes the permitted mapping interval.
+  auto outside = no_slide; outside.address=end;
+  assert(!set.prepare({outside},base,end,nullptr,nullptr,&detail,end+page));
   close(fd); close(writer);
   assert(read_word(set.views()[0].data()) == base+0x200);
   set.clear();

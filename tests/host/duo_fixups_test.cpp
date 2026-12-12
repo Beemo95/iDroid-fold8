@@ -82,5 +82,25 @@ int main() {
   write_word(slide.data()+16,base);
   assert(!relocate_mapping(mapping.data(),mapping.size(),slide.data(),slide.size(),base,base,end,nullptr,nullptr,&detail));
   assert(detail.reason && detail.address==base && detail.raw==((uint64_t{1}<<63)|0x300));
+  // Exact ordinary rebase from the V68AP 24B91034 device log.
+  constexpr uint64_t xbase=0x180000000ull, xend=0x3073a8000ull;
+  constexpr uint64_t raw=0x100001b37ce647ull, target=0x3337ce647ull;
+  constexpr uint64_t guest_end=0x1800000000ull;
+  assert(!decode_at(raw,xbase,xbase,xend,p));
+  assert(decode_at(raw,xbase,xbase,xend,p,guest_end));
+  assert(p.target==target && !p.authenticated && p.next_bytes==8 && p.high8==0);
+  assert(!decode_at(raw,xbase,xbase,xend,p,target));
+  assert(!decode_at(raw|(uint64_t{1}<<42),xbase,xbase,xend,p,guest_end));
+  assert(!decode_at(raw|(uint64_t{1}<<63),xbase,xbase,xend,p,guest_end));
+  std::array<uint8_t,16384> real_page{};
+  constexpr uint64_t page_va=0x2d568c000ull;
+  constexpr size_t pos=0x3c60;
+  write_word(real_page.data()+pos,raw);
+  write_word(real_page.data()+pos+8,0x800);
+  size_t external=0;
+  assert(relocate_page_at(real_page.data(),real_page.size(),pos,page_va,xbase,xend,
+                          xbase,nullptr,nullptr,&detail,guest_end,&external));
+  assert(read_word(real_page.data()+pos)==target);
+  assert(read_word(real_page.data()+pos+8)==xbase+0x800 && external==1);
   std::puts("duo_fixups_test PASS");
 }

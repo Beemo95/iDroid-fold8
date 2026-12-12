@@ -15,16 +15,26 @@ struct Pointer {
   bool authenticated, address_diversity, data_key;
 };
 
-inline bool decode_at(uint64_t raw, uint64_t value_add, uint64_t base, uint64_t end, Pointer& out) {
+inline bool decode_at(uint64_t raw, uint64_t value_add, uint64_t base, uint64_t end, Pointer& out,
+                      uint64_t plain_target_end=0) {
   constexpr uint64_t limit = uint64_t{1} << 56;
   const uint64_t offset = raw & ((uint64_t{1} << 34) - 1);
-  // XNU slide v5 adds the table's value_add, not an assumed shared-region base.
-  if (base >= end || end > limit || value_add >= end || offset >= end - value_add ||
-      value_add + offset < base) return false;
+  // XNU v5 materializes ordinary rebase values by arithmetic, without requiring
+  // that the resulting value name a byte in the mapped shared cache. In
+  // particular a pinned X1 cache can contain an address-sized addend beyond
+  // sharedRegionSize. This does not grant access to that address or map it.
+  // Keep authenticated targets inside the original cache, and bound ordinary
+  // values by the caller's guest-only reservation when explicitly enabled.
+  const bool authenticated=(raw>>63)!=0;
+  if (!plain_target_end) plain_target_end=end;
+  if (base>=end || end>limit || plain_target_end<end || plain_target_end>limit ||
+      value_add>=end) return false;
+  const uint64_t target_end=authenticated?end:plain_target_end;
+  if (offset>=target_end-value_add || value_add+offset<base) return false;
   Pointer p{};
   p.target = value_add + offset;
   p.next_bytes = static_cast<uint16_t>(((raw >> 52) & 0x7ff) * 8);
-  p.authenticated = (raw >> 63) != 0;
+  p.authenticated = authenticated;
   if (p.authenticated) {
     p.diversity = static_cast<uint16_t>(raw >> 34);
     p.address_diversity = (raw >> 50) & 1;
@@ -61,7 +71,8 @@ struct Error {
 };
 inline bool relocate_page_at(uint8_t* page, size_t size, uint16_t start,
                              uint64_t guest_va, uint64_t base, uint64_t end,
-                             uint64_t value_add, Sign sign, void* context, Error* error) {
+                             uint64_t value_add, Sign sign, void* context, Error* error,
+                             uint64_t plain_target_end=0, size_t* external_plain=nullptr) {
   auto fail=[&](const char* reason, size_t pos=0, uint64_t raw=0) {
     if(error) *error={reason,guest_va+pos,raw,value_add};
     return false;
@@ -72,19 +83,22 @@ inline bool relocate_page_at(uint8_t* page, size_t size, uint16_t start,
   if (start % 8 || start > size - 8) return fail("invalid page start",start);
   struct Change { size_t pos; uint64_t value; };
   std::vector<Change> changes;
+  size_t external=0;
   for (size_t pos = start;;) {
     Pointer p{};
     const uint64_t raw=read_word(page+pos);
-    if (!decode_at(raw,value_add,base,end,p)) return fail("invalid encoded pointer target or reserved bits",pos,raw);
+    if (!decode_at(raw,value_add,base,end,p,plain_target_end)) return fail("invalid encoded pointer target or reserved bits",pos,raw);
     uint64_t value = p.target | (uint64_t{p.high8} << 56);
     if (p.authenticated && !sign) return fail("authenticated fixup needs signer",pos,raw);
     if (p.authenticated && !sign(context,p,guest_va+pos,value)) return fail("PAC signer rejected fixup",pos,raw);
+    if (!p.authenticated && p.target>=end) ++external;
     changes.push_back({pos, value});
     if (!p.next_bytes) break;
     if (p.next_bytes > size - 8 - pos) return fail("fixup chain crosses page",pos,raw);
     pos += p.next_bytes;
   }
   for (const auto& c : changes) write_word(page + c.pos, c.value);
+  if(external_plain)*external_plain+=external;
   return true;
 }
 
@@ -103,7 +117,8 @@ inline uint32_t read_u32(const uint8_t* b) {
 // already be relocated. The source file must be opened read-only/MAP_PRIVATE.
 inline bool relocate_mapping(uint8_t* mapping, size_t size, const uint8_t* slide,
                              size_t slide_size, uint64_t guest_va, uint64_t base,
-                             uint64_t end, Sign sign, void* context, Error* error=nullptr) {
+                             uint64_t end, Sign sign, void* context, Error* error=nullptr,
+                             uint64_t plain_target_end=0, size_t* external_plain=nullptr) {
   if(error) *error={};
   const uint64_t value_add=slide && slide_size>=24 ? read_word(slide+16):0;
   auto fail=[&](const char* reason) {if(error)*error={reason,guest_va,0,value_add};return false;};
@@ -115,7 +130,7 @@ inline bool relocate_mapping(uint8_t* mapping, size_t size, const uint8_t* slide
   for (size_t i = 0; i < count; ++i) {
     const auto* s = slide + 24 + i*2;
     const auto start = static_cast<uint16_t>(uint16_t{s[0]} | (uint16_t{s[1]} << 8));
-    if (!relocate_page_at(mapping + i*page,page,start,guest_va+i*page,base,end,value_add,sign,context,error))
+    if (!relocate_page_at(mapping + i*page,page,start,guest_va+i*page,base,end,value_add,sign,context,error,plain_target_end,external_plain))
       return false;
   }
   return true;
