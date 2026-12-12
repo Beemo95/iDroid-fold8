@@ -104,10 +104,10 @@ func duoExtractRoot(a *localIPSW, out string, dt *dtNode) error {
 	if err := duoPrepareDataDirs(root); err != nil {
 		return fmt.Errorf("Duo Data layout: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(out, "duo-status.txt"), []byte("SYSTEM_CRYPTEX_REGISTRY_DATA_DIRS_PREPARED: not bootable; disk formatting/runtime pending\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(out, "duo-status.txt"), []byte(duoRootPrepared), 0600); err != nil {
 		return err
 	}
 	step("duo-root-prepared")
-	fmt.Println("Duo root, registry and Data directories prepared; disk formatting and guest boot are not enabled.")
+	fmt.Println("Duo root, registry and Data directories prepared; use explicit duo-format-data before experimental duo-launch.")
 	return nil
 }
