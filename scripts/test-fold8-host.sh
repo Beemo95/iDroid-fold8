@@ -24,3 +24,8 @@ done
 "${CXX_HOST:-c++}" -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
     -fsanitize=undefined -fno-sanitize-recover=all tests/host/duo_mapping_test.cpp kernel/duo_mapping.cpp -o "$OUT/duo_mapping"
 "$OUT/duo_mapping"
+# Exercise placement diagnostics, rollback and anonymous fallback under fault injection.
+"${CXX_HOST:-c++}" -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
+    -fsanitize=undefined -fno-sanitize-recover=all tests/host/duo_placement_test.cpp kernel/duo_mapping.cpp kernel/duo_placement.cpp \
+    -Wl,--wrap=mremap -Wl,--wrap=mprotect -o "$OUT/duo_placement"
+"$OUT/duo_placement"

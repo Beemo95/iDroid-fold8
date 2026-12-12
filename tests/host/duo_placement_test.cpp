@@ -13,6 +13,13 @@ using namespace idroid::duo_mapping;
 using idroid::duo_fixups::read_word;
 using idroid::duo_fixups::write_word;
 static unsigned moves, fail_move;
+static int move_errno=ENOMEM;
+static bool deny_exec;
+extern "C" int __real_mprotect(void*,size_t,int);
+extern "C" int __wrap_mprotect(void* addr,size_t len,int prot) {
+  if(deny_exec && (prot&PROT_EXEC)) {deny_exec=false;errno=EACCES;return -1;}
+  return __real_mprotect(addr,len,prot);
+}
 extern "C" void* __real_mremap(void*, size_t, size_t, int, ...);
 extern "C" void* __wrap_mremap(void* old, size_t old_size, size_t new_size, int flags, ...) {
   assert(flags & MREMAP_FIXED);
@@ -23,7 +30,7 @@ extern "C" void* __wrap_mremap(void* old, size_t old_size, size_t new_size, int 
   if (++moves == fail_move) {
     // Model failure after the kernel has removed the destination.
     assert(munmap(target, new_size) == 0);
-    errno = ENOMEM;
+    errno = move_errno;
     return MAP_FAILED;
   }
   return __real_mremap(old, old_size, new_size, flags, target);
@@ -55,11 +62,14 @@ int main() {
       [](void* ctx,uint64_t,size_t){++static_cast<State*>(ctx)->marked;},&state};
   Set set;
   assert(set.prepare({first,second},base,end,nullptr,nullptr));
+  std::string detail;
   state.busy=true;
-  assert(!set.install_reserved(reserve) && moves==0 && set.views().size()==2);
+  assert(!set.install_reserved(reserve,&detail) && moves==0 && set.views().size()==2);
+  assert(detail.find("occupied range")!=std::string::npos);
   state.busy=false;
   fail_move=2;
-  assert(!set.install_reserved(reserve) && moves==2 && set.views().empty() && state.marked==0);
+  assert(!set.install_reserved(reserve,&detail) && moves==2 && set.views().empty() && state.marked==0);
+  assert(detail.find("mremap fixed")!=std::string::npos);
   // Both reserved pages still exist. First was restored to an empty anonymous page.
   assert(mprotect(region,page*2,PROT_READ)==0);
   assert(read_word(static_cast<uint8_t*>(region))==0);
@@ -73,6 +83,19 @@ int main() {
   write_word(data+page,42);
   std::vector<uint8_t> check(raw.size());
   assert(pread(fd,check.data(),check.size(),0)==static_cast<ssize_t>(check.size()) && check==raw);
+  assert(mprotect(region,page*2,PROT_NONE)==0);
+  state.marked=0;
+  fail_move=moves+1; move_errno=EINVAL;
+  assert(set.prepare({first,second},base,end,nullptr,nullptr));
+  assert(set.install_reserved(reserve,&detail) && detail.empty() && state.marked==2);
+  assert(read_word(data)==base+0x100 && read_word(data+page)==base+0x200);
+  assert(mprotect(region,page*2,PROT_NONE)==0);
+  state.marked=0; fail_move=0;
+  auto executable=first; executable.init_prot=5;
+  assert(set.prepare({executable},base,end,nullptr,nullptr));
+  deny_exec=true;
+  assert(set.install_reserved(reserve,&detail) && detail.empty() && !deny_exec && state.marked==1);
+  assert(read_word(data)==base+0x100);
   close(fd); close(writer);
   assert(munmap(region,page*2)==0);
   std::puts("duo_placement_test PASS");

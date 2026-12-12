@@ -21,5 +21,5 @@ bool prepare(const char* directory, duo_mapping::Set& out, Info& info,
 
 // Only during exclusive guest initialization after vm::reserve_all().
 // Transfers staged mappings to the VM allocator; does not execute dyld.
-bool install_in_reserved_guest(duo_mapping::Set& staged);
+bool install_in_reserved_guest(duo_mapping::Set& staged, std::string* error=nullptr);
 }

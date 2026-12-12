@@ -56,7 +56,7 @@ class Set {
                uint64_t plain_target_end=0);
   // Move private views into free reserved addresses; consume views on success
   // or after a failed move. Preflight failure leaves the staged set intact.
-  bool install_reserved(const Reservation& reservation);
+  bool install_reserved(const Reservation& reservation, std::string* error=nullptr);
   // Modifies only private staged executable views. Discard set on failure.
   bool rewrite_tls(const std::vector<duo_cache_text::Range>& ranges, size_t& hits);
   const std::vector<View>& views() const { return views_; }

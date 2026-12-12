@@ -37,8 +37,11 @@ bool prepare(loader::SharedCache& cache, std::string& error) {
       !vm::range_in_guest(info.dynamic_address, info.dynamic_size) ||
       !vm::is_free(info.dynamic_address, info.dynamic_size))
     return fail("invalid or unavailable dynamic region");
-  if (!duo_loader::install_in_reserved_guest(staged))
-    return fail("cannot place x1 cache");
+  std::string placement_error;
+  if (!duo_loader::install_in_reserved_guest(staged,&placement_error)) {
+    error="cannot place x1 cache: "+placement_error;
+    return false;
+  }
   if (!vm::is_free(info.dynamic_address, info.dynamic_size) ||
       !duo_dynamic::place(info.dynamic_address, info.dynamic_size,
                           duo_dynamic::encode(static_cast<uint32_t>(guest_dev), info.inode)))
