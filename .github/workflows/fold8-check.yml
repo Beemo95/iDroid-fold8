@@ -4,7 +4,7 @@ name: Fold8 integration checks
 
 on:
   push:
-    branches: [fold8/dev, fold8/merge-v0.6]
+    branches: [fold8/dev]
   workflow_dispatch:
 
 permissions:
