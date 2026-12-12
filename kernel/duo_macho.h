@@ -53,7 +53,9 @@ inline bool parse(const uint8_t* h, size_t n, uint64_t length, uint32_t type, Pl
             if (!(flags&0x80000400u)) continue; // pure/some instructions
             const uint64_t a=rd(sec+32,8), z=rd(sec+40,8), file=rd(sec+48,4);
             if (!z) continue;
-            if ((flags&0xff)!=0 || a%4 || z%4 || a<s.addr || a-s.addr>s.bytes ||
+            const auto section_type=flags&0xff, stub=rd(sec+72,4);
+            if ((section_type!=0 && (section_type!=8 || !stub || stub%4 || z%stub)) ||
+                a%4 || z%4 || a<s.addr || a-s.addr>s.bytes ||
                 z>s.bytes-(a-s.addr) || file!=s.offset+(a-s.addr)) return false;
             p.code.push_back({a,z});
           }
