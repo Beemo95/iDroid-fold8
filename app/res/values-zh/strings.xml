@@ -223,6 +223,8 @@
     <string name="duo_cpu_render">iPhone Duo 默认使用 CPU 渲染。可在设置中选择实验性应用 GPU 模式或带回读的 GPU 合成模式。</string>
     <string name="duo_waiting_frame">正在启动 iPhone Duo</string>
     <string name="duo_waiting_frame_detail">等待首个显示帧。尚未验证主屏幕是否就绪。</string>
+    <string name="duo_format_log_title">Duo 磁盘打开诊断</string>
+    <string name="duo_format_log_detail">下次准备系统时，将磁盘请求、路径解析和打开结果记入本地日志。新增记录不包含路径。打开此开关不会启动安装。</string>
     <string name="duo_gpu_title">Duo 图形模式</string>
     <string name="duo_gpu_cpu">CPU（默认）</string>
     <string name="duo_gpu_apps">实验性 GPU 兼容模式</string>

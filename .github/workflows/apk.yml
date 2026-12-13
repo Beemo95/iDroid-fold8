@@ -50,8 +50,8 @@ jobs:
           mkdir -p build
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-          elif [[ "$GITHUB_REF" == refs/tags/* || "$GITHUB_REF" == refs/heads/fold8/dev ]]; then
-            echo "::error::A release or Fold8 development APK requires a persistent ANDROID_KEYSTORE secret. Refusing to generate a per-run key."; exit 1
+          elif [[ "$GITHUB_REF" == refs/tags/* || "$GITHUB_REF" == refs/heads/fold8/dev || "$GITHUB_REF" == refs/heads/fold8/diagnostics/formatter-open ]]; then
+            echo "::error::A release, Fold8 development or formatter-open APK requires a persistent ANDROID_KEYSTORE secret. Refusing to generate a per-run key."; exit 1
           else
             echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
           fi
@@ -158,6 +158,10 @@ jobs:
           # Forks may have no release tags; use an explicit development version.
           if [[ "$GITHUB_REF" == refs/heads/fold8/dev ]]; then
             export VERSION_NAME="0.6-fold8-$(git rev-parse --short HEAD)"
+          elif [[ "$GITHUB_REF" == refs/heads/fold8/diagnostics/* || "$GITHUB_REF" == refs/heads/fold8/fix/* ]]; then
+            # device.txt includes versionName, not the artifact filename.
+            candidate_sha="$(git rev-parse --short=12 HEAD)" || exit 1
+            export VERSION_NAME="0.6-fold8-$candidate_sha"
           fi
           scripts/build-apk.sh | tee build/apk.log
           # Missing components remain fatal; version fallback warnings are not components.

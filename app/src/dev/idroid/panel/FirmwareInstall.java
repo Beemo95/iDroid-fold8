@@ -116,6 +116,9 @@ final class FirmwareInstall {
                     "-root", staging.getPath(),
                     "-ikernel", libs + "/libikernel.so",
                     "-device", device.model);
+            DuoFormatLog.configure(b, duo, duo && context
+                    .getSharedPreferences(DuoFormatLog.PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(DuoFormatLog.KEY, false));
             b.directory(home)
                     .redirectError(new File(home, "fwprep.log"));
             if (fd != null) {

@@ -227,6 +227,8 @@
     <string name="duo_cpu_render">iPhone Duo uses CPU rendering by default. Settings also offers experimental GPU apps or GPU compositor mode with readback.</string>
     <string name="duo_waiting_frame">Starting iPhone Duo</string>
     <string name="duo_waiting_frame_detail">Waiting for the first panel frame. Home Screen readiness is not verified.</string>
+    <string name="duo_format_log_title">Duo disk open diagnostics</string>
+    <string name="duo_format_log_detail">Adds disk request, path resolution and open status to local logs during future setup attempts. No paths in these entries. Does not start setup.</string>
     <string name="duo_gpu_title">Duo graphics mode</string>
     <string name="duo_gpu_cpu">CPU (default)</string>
     <string name="duo_gpu_apps">Experimental GPU compatibility</string>

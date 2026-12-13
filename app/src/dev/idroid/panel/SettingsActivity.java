@@ -183,6 +183,10 @@ public final class SettingsActivity extends Activity {
                     getString(new int[]{R.string.duo_gpu_cpu, R.string.duo_gpu_apps,
                             R.string.duo_gpu_compositor}[Gpu.duoMode(this)]),
                     v -> chooseDuoGpu());
+            android.content.SharedPreferences trace = getSharedPreferences(DuoFormatLog.PREFS, MODE_PRIVATE);
+            ui.switchRow(g, getString(R.string.duo_format_log_title), getString(R.string.duo_format_log_detail),
+                    trace.getBoolean(DuoFormatLog.KEY, false),
+                    (button, checked) -> trace.edit().putBoolean(DuoFormatLog.KEY, checked).apply());
         }
         if (current.ios() && current != Device.DUO) {
             row(g, getString(R.string.ipa_pick), getString(R.string.ipa_pick_detail, current.system),
