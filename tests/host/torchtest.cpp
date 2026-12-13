@@ -29,6 +29,7 @@
 #include "../../kernel/torch.h"
 
 namespace idroid {
+uint32_t g_log_mask = 0;
 void logf(const char* fmt, ...) {
   va_list ap;
   va_start(ap, fmt);

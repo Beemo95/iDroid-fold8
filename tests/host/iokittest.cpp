@@ -40,14 +40,6 @@ int map_anon(uint64_t*, uint64_t, uint64_t, uint32_t, int) { return 1; }
 int deallocate(uint64_t, uint64_t) { return 0; }
 }  // namespace vm
 
-namespace identity {
-unsigned display_scale() { return 2; }
-const Identity& get() {
-  static Identity i;
-  return i;
-}
-}  // namespace identity
-
 namespace commpage {
 uint64_t absolute_time() { return 0; }
 }  // namespace commpage
@@ -70,10 +62,10 @@ namespace hostlink {
 int g_refresh_hz = 60;
 void start() {}
 void set_input_sink(InputSink) {}
-void power(bool) {}
+void power(bool, unsigned) {}
 void sensor_interval(Sensor, uint32_t) {}
-void set_scanout(bool (*)(Picture*), void (*)()) {}
-void changed(bool) {}
+void set_scanout(bool (*)(Picture*), void (*)(), unsigned) {}
+void changed(bool, unsigned) {}
 }  // namespace hostlink
 
 namespace battery {
@@ -84,7 +76,7 @@ uint64_t add_interest(uint32_t, const uint64_t[8], uint64_t) { return 0; }
 namespace iosurface {
 bool hold(uint32_t, Props*, void**) { return false; }
 void unhold(uint32_t) {}
-void cpu_reads(uint32_t) {}
+bool cpu_reads(uint32_t) { return false; }
 int32_t method(uint32_t, const std::vector<uint64_t>&, const std::string&, const Props*,
                std::vector<uint64_t>&, std::vector<uint8_t>&) { return -1; }
 uint64_t trap(uint32_t, const uint64_t*) { return 0; }
@@ -267,9 +259,10 @@ int main() {
     return 2;
   }
 
+  path::set_root(root);
+  if (!identity::configure_display("780x1688@2")) return 2;
   shm::init();
   iokit::init();
-  path::set_root(root);
 
   std::string payload;
   // io_registry_entry_get_property_bytes (2812): a bool is "Yes"/"No", as XNU's
