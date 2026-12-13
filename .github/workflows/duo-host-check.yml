@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Duo empty-root host check
+on:
+  push:
+    branches: [test/duo-preflight]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    if: github.repository == 'Beemo95/iDroid-fold8'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '49057247736'
+          name: ikernel-0529e5c2d3056067354e30a67d419fc391a31fe0
+          path: build/android
+      - name: Verify same build and check empty root only
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          test "$(uname -sm)" = "Linux aarch64"
+          (cd build/android && sha256sum --check --strict ikernel.sha256)
+          chmod 700 build/android/ikernel
+          ulimit -c 0
+          python3 -B scripts/tests/duo_host_check.py
