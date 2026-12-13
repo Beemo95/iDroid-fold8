@@ -279,7 +279,16 @@ jobs:
         run: |
           # The IPSW (11.4 GB) and the root made of it (22 GB) are there together.
           df -h /
-          mkdir -p "$IDROID_LOCAL_DIR"
+          if [ "$GITHUB_REF" = refs/heads/ci/guest-backing ]; then
+            test "${{ runner.environment }}" = github-hosted
+            test "$IDROID_LOCAL_DIR" = "$GITHUB_WORKSPACE/work/local"
+            test ! -L "$GITHUB_WORKSPACE/work"
+            mkdir -p "$GITHUB_WORKSPACE/work"
+            mkdir -m 700 "$IDROID_LOCAL_DIR"
+            python3 -B scripts/tests/test_guest_backing.py
+          else
+            mkdir -p "$IDROID_LOCAL_DIR"
+          fi
           [ "$(df --output=avail -BG "$IDROID_LOCAL_DIR" | tail -1 | tr -dc 0-9)" -ge 40 ]
       - name: fwprep
         run: |
@@ -299,6 +308,11 @@ jobs:
             < "$IDROID_LOCAL_DIR/fw.ipsw" 2>&1 | grep -v '^progress ' | tail -60
           rm -f "$IDROID_LOCAL_DIR/fw.ipsw"
           du -sh "$IDROID_LOCAL_DIR/root"; df -h "$IDROID_LOCAL_DIR"
+      - name: Compare backing presence in this just-installed temporary root
+        if: github.ref == 'refs/heads/ci/guest-backing'
+        env:
+          BACKING_RUNNER: ${{ runner.environment }}
+        run: python3 -B scripts/tests/guest_backing.py
       - name: Guest tests
         run: |
           scripts/run.sh /usr/local/bin/hello 2>&1 | tail -20 || true

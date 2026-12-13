@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 
-def verify(command, timeout=120):
+def verify(command, timeout=120, *, main_only=False):
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           start_new_session=True) as proc:
         try:
@@ -19,7 +19,8 @@ def verify(command, timeout=120):
             proc.wait()
             return False
     markers = [line for line in output.splitlines() if line.startswith(b"startup:") or line == b"done"]
-    return proc.returncode == 0 and markers == [b"startup:constructor", b"startup:main", b"done"]
+    expected = [b"startup:bare_main"] if main_only else [b"startup:constructor", b"startup:main", b"done"]
+    return proc.returncode == 0 and markers == expected
 
 
 if __name__ == "__main__":
