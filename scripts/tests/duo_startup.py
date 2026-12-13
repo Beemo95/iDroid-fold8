@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Linux arm64, from repo root: python3 scripts/tests/duo_startup.py LOCAL_IPSW
 
-Use trusted build/{host/fwprep,android/ikernel,guest/startup,guest/mainonly}. No downloads.
+Use trusted build/{host/fwprep,android/ikernel,android/ikernel-trace,guest/mainonly}. No downloads.
 Set TMPDIR to a disposable filesystem with >=40 GiB free. This checks only
 the authored startup guest, NOT boot, disk formatting or a firmware tool.
 """
@@ -36,10 +36,12 @@ def smoke(archive):
     if platform.system() != "Linux" or platform.machine() != "aarch64":
         raise RuntimeError("requires an arm64 Linux host")
     build = Path("build").resolve()
-    prep, kernel, guest = build / "host/fwprep", build / "android/ikernel", build / "guest/startup"
-    fixtures = (guest, build / "guest/mainonly")
-    if not all(p.is_file() for p in (prep, kernel, *fixtures)):
+    prep, guest = build / "host/fwprep", build / "guest/mainonly"
+    cases = (("plain", build / "android/ikernel"), ("trace", build / "android/ikernel-trace"))
+    if not all(p.is_file() for p in (prep, guest, *(k for _, k in cases))):
         raise RuntimeError("missing fwprep, ikernel or guest fixture")
+    if cases[0][1].read_bytes() == cases[1][1].read_bytes():
+        raise RuntimeError("need distinct plain and trace binaries")
     check_archive(archive)
     print("Duo archive verified", flush=True)
     with tempfile.TemporaryDirectory(prefix="duo-startup-") as directory:
@@ -61,20 +63,21 @@ def smoke(archive):
         # A new private directory only. Never overwrite firmware files or aliases.
         payload = root / "idroid-smoke"
         payload.mkdir(mode=0o700)
-        for fixture in fixtures:
-            shutil.copyfile(fixture, payload / fixture.name)
-            (payload / fixture.name).chmod(0o700)
+        staged = payload / "mainonly"
+        shutil.copyfile(guest, staged)
+        staged.chmod(0o700)
         print("Duo phase: fixture_staged", flush=True)
         results = []
-        for fixture in fixtures:
-            name = fixture.name
+        for name, kernel in cases:
+            if staged.is_symlink() or staged.read_bytes() != guest.read_bytes():
+                raise RuntimeError("guest fixture changed")
             private = scratch / name
             private.mkdir(mode=0o700)
             print(f"Duo case: {name} begin", flush=True)
             try:
                 ok = verify([kernel, "--duo-experimental", "--root", root, "--scratch", private,
-                             "--panel-port", "0", "--log", "load", "/idroid-smoke/" + name],
-                            cwd=stage, report=True, timeout=120, main_only=name == "mainonly")
+                             "--panel-port", "0", "--log", "load", "/idroid-smoke/mainonly"],
+                            cwd=stage, report=True, timeout=120, main_only=True)
             except OSError:
                 print("Duo phase: launcher_error", flush=True)
                 ok = False
