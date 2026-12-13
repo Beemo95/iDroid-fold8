@@ -6,9 +6,9 @@ import subprocess
 import sys
 
 
-def verify(command, timeout=120):
+def verify(command, timeout=120, *, cwd=None):
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          start_new_session=True) as proc:
+                          start_new_session=True, cwd=cwd) as proc:
         try:
             output, _ = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:

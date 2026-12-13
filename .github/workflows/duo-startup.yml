@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Duo startup only
+on:
+  push:
+    branches: [test/duo-startup]
+permissions:
+  contents: read
+concurrency:
+  group: duo-startup-only
+  cancel-in-progress: false
+jobs:
+  kernel:
+    if: github.repository == 'Beemo95/iDroid-fold8'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build project ikernel
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export ANDROID_NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          if ! test -d "$ANDROID_NDK"; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;29.0.14206865' </dev/null >/dev/null
+          fi
+          test -d "$ANDROID_NDK"
+          command -v ninja >/dev/null
+          scripts/build.sh >/dev/null
+          cd build/android
+          sha256sum ikernel > ikernel.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ikernel-${{ github.sha }}
+          path: |
+            build/android/ikernel
+            build/android/ikernel.sha256
+          if-no-files-found: error
+          retention-days: 1
+  fixture:
+    if: github.repository == 'Beemo95/iDroid-fold8'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Link just the startup witness
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p build/guest
+          xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=27.0 -O1 -g \
+            -fobjc-arc -framework Foundation -framework IOKit -lsqlite3 tests/guest/startup.c -o build/guest/startup
+          cd build/guest
+          shasum -a 256 startup > startup.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: startup-${{ github.sha }}
+          path: |
+            build/guest/startup
+            build/guest/startup.sha256
+          if-no-files-found: error
+          retention-days: 1
+  smoke:
+    needs: [kernel, fixture]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require a hosted ARM64 runner with private scratch capacity
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -sm)" = "Linux aarch64"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1)" -ge $((54 << 30))
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ikernel-${{ github.sha }}
+          path: build/android
+      - uses: actions/download-artifact@v8
+        with:
+          name: startup-${{ github.sha }}
+          path: build/guest
+      - name: Verify this run's inputs and build fwprep from this SHA
+        run: |
+          (cd build/android && sha256sum --check --strict ikernel.sha256)
+          (cd build/guest && sha256sum --check --strict startup.sha256)
+          chmod 700 build/android/ikernel build/guest/startup
+          file build/android/ikernel | grep -q 'ELF 64-bit.*ARM aarch64'
+          python3 - <<'PY'
+          import struct
+          with open('build/guest/startup', 'rb') as f:
+              magic, cpu, subtype, kind = struct.unpack('<4I', f.read(16))
+          if (magic, cpu, subtype & 0xffffff, kind) != (0xfeedfacf, 0x100000c, 2, 2):
+              raise SystemExit("Expected arm64e Mach-O executable")
+          PY
+          scripts/build-fwprep.sh host >/dev/null
+          test -x build/host/fwprep
+          python3 -B scripts/tests/test_duo_startup.py >/dev/null
+          python3 -B scripts/tests/test_guest_startup.py
+      - name: Verify pinned local restore and run only the startup witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          umask 077
+          test "$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1)" -ge $((54 << 30))
+          TMPDIR="$(mktemp -d "$RUNNER_TEMP/duo.XXXXXXXX")"
+          export TMPDIR
+          archive="$TMPDIR/restore.ipsw"
+          trap 'rm -f -- "$archive"' EXIT
+          url='https://updates.cdn-apple.com/2026FallFCS/a553d457-a2b6-4b9d-86f9-2f9d67631fd6/iPhone19,4_27.2.1_24B91034_Restore.ipsw'
+          code=$(curl -q --proto '=https' --silent --fail --max-time 1800 --max-filesize 13445557143 \
+            --output "$archive" --write-out '%{http_code}' "$url")
+          test "$code" = 200
+          test "$(stat -c %s "$archive")" = 13445557143
+          # The runner checks the app's SHA-256 before extraction and has no install path.
+          if python3 -B scripts/tests/duo_startup.py "$archive" 2>/dev/null | \
+            grep -Fx -e 'Duo archive verified' -e 'Duo private root prepared' -e 'Duo startup: constructor -> main -> done; exit 0'; then
+            echo 'PASS: Duo startup constructor, main, done, exit 0. No disk or boot tested.'
+          else
+            echo 'FAIL: Duo input validation, preparation or startup did not complete.'
+            exit 1
+          fi
