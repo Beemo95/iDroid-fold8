@@ -9,13 +9,15 @@
 # device and no adb.
 #   scripts/test-guest.sh [test...]
 cd "$(dirname "$0")/.."
-TESTS="${*:-foundation installtxn spawn fork xpcreply xpcburst manyports portsets surfacetiles bigdir volattr pwritev setattrlist clone mementry mainpanel panelpower workloops workloop_sync bootfixes killed mincore persona settid isa portchurn devid workgroup remapshare vmcopy sendonce machnotify rwlock condtarget semshare surfaceport network hidmotion timebase torch quickactions}"
+TESTS="${*:-startup foundation installtxn spawn fork xpcreply xpcburst manyports portsets surfacetiles bigdir volattr pwritev setattrlist clone mementry mainpanel panelpower workloops workloop_sync bootfixes killed mincore persona settid isa portchurn devid workgroup remapshare vmcopy sendonce machnotify rwlock condtarget semshare surfaceport network hidmotion timebase torch quickactions}"
 # Android SELinux can deny the shell user pathname Unix sockets. The app and
 # local targets run this by default. A shell with permission can request it explicitly.
 if [ -z "$*" ] && [ "${IDROID_TARGET:-shell}" != shell ]; then TESTS="$TESTS loopdgram"; fi
 failed=0
 for t in $TESTS; do
-  if scripts/run.sh /usr/local/bin/$t 2>&1 | grep -q '^done$'; then
+  if [ "$t" = startup ]; then
+    if python3 scripts/tests/guest_startup.py; then echo "ok      $t"; else echo "FAILED  $t"; failed=1; fi
+  elif scripts/run.sh /usr/local/bin/$t 2>&1 | grep -q '^done$'; then
     echo "ok      $t"
   else
     echo "FAILED  $t"
