@@ -17,6 +17,9 @@
 #include "proc.h"
 #include "log.h"
 #include "signals.h"
+#ifdef IDROID_STARTUP_CALLS
+#include "../tests/host/startup_calls.h"
+#endif
 #include "threads.h"
 #include "trap.h"
 #include "vm.h"
@@ -114,6 +117,9 @@ uint64_t mach_msg2(Ctx& c, const uint64_t* a) {
 }  // namespace
 
 uint64_t mach(Ctx& c, int n, const uint64_t* a) {
+#ifdef IDROID_STARTUP_CALLS
+  startup_calls::Scope witness(startup_calls::mach_kind(n), c.th ? c.th->host_tid : 0);
+#endif
   switch (n) {
     case M_task_self_trap: return ipc::kTaskName;
     case M_host_self_trap: return ipc::kHostName;

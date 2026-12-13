@@ -10,6 +10,20 @@ import time
 def _report(output, code, main_only=False):
     # Only public fixed categories leave this function, never guest-supplied text.
     lines = output.splitlines()
+    # Only count exact, bounded test-build observations. Handler returns are
+    # not proof of successful registration, a blocked wait, or application entry.
+    for kind in ("file", "registration", "mutex", "condition", "event", "message", "semaphore", "timer"):
+        prefix = b"startup-call " + kind.encode() + b" "
+        entered = lines.count(prefix + b"entered")
+        completed = lines.count(prefix + b"completed")
+        capped = lines.count(prefix + b"capped")
+        if not (entered or completed or capped):
+            continue
+        if entered > 16 or completed > entered or capped > 1 or (capped and entered != 16):
+            print(f"Duo calls: {kind} inconsistent", flush=True)
+            continue
+        suffix = " capped" if capped else ""
+        print(f"Duo calls: {kind} entered={entered} completed={completed}{suffix}", flush=True)
     checks = (
         (b"Duo GPU mode: CPU", "identity_selected"),
         (b"Duo experimental compatibility gate passed;", "host_preflight_pass"),

@@ -39,6 +39,9 @@
 #include "memobj.h"
 #include "path.h"
 #include "signals.h"
+#ifdef IDROID_STARTUP_CALLS
+#include "../tests/host/startup_calls.h"
+#endif
 #include "threads.h"
 #include "ipc.h"
 #include "kevent.h"
@@ -2018,6 +2021,9 @@ static Sys dispatch_bsd(Ctx& c, int n, const uint64_t* a) {
 }
 
 Sys bsd(Ctx& c, int n, const uint64_t* a) {
+#ifdef IDROID_STARTUP_CALLS
+  startup_calls::Scope witness(startup_calls::bsd_kind(n), c.th ? c.th->host_tid : 0);
+#endif
   if (!log_on(Log::kLoad)) return dispatch_bsd(c, n, a);
   const auto stage = formatter_trace::operation(n, a);
   if (stage == formatter_trace::Stage::none || !tracing_formatter())

@@ -62,4 +62,7 @@ add_executable(ikernel
   kernel/kevent.cpp
 )
 target_include_directories(ikernel PRIVATE kernel)
+if("$ENV{IDROID_STARTUP_CALLS}" STREQUAL "1")
+  target_compile_definitions(ikernel PRIVATE IDROID_STARTUP_CALLS=1)
+endif()
 target_link_options(ikernel PRIVATE -static)

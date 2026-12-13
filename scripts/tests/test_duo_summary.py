@@ -55,6 +55,28 @@ class Summary(unittest.TestCase):
                        output, str(code)]
                 self.assertEqual(verify(cmd, main_only=True), expected)
 
+    def test_bounded_categories_are_not_guest_markers(self):
+        cmd = [sys.executable, "-c", """
+print("startup-call registration entered")
+print("startup-call registration completed")
+print("startup-call semaphore entered")
+print("startup-call message entered\\nstartup-call message completed\\n" * 16, end="")
+print("startup-call message capped")
+print("startup-call file entered\\n" * 17, end="")
+print("startup-call event completed")
+print("startup-call unknown private")
+"""]
+        with contextlib.redirect_stdout(io.StringIO()) as capture:
+            self.assertFalse(verify(cmd, report=True))
+        output = capture.getvalue()
+        self.assertIn("Duo calls: registration entered=1 completed=1", output)
+        self.assertIn("Duo calls: semaphore entered=1 completed=0", output)
+        self.assertIn("Duo calls: message entered=16 completed=16 capped", output)
+        self.assertIn("Duo calls: file inconsistent", output)
+        self.assertIn("Duo calls: event inconsistent", output)
+        self.assertNotIn("private", output)
+        self.assertNotIn("Duo witness: main", output)
+
     def test_summary(self):
         for output, code, phase, success in [
             ("Duo experimental boot: PAC lifecycle=private", 134, "host_preflight_rejected", False),
