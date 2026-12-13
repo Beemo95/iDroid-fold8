@@ -28,6 +28,7 @@
 #include "bsd_lock.h"
 #include "bsd_fd.h"
 #include "bsd_disk.h"
+#include "formatter_trace.h"
 #include "commpage.h"
 #include "hostlink.h"
 #include "iokit.h"
@@ -203,6 +204,18 @@ Sys open_haptic(int flags) {
   return host(fd);
 }
 
+formatter_trace::Trace format_log;
+
+bool tracing_formatter() {
+  if (!log_on(Log::kLoad) || !formatter_trace::enabled(true, g_exe_path)) return false;
+  if (format_log.first(formatter_trace::Stage::active)) {
+    const int saved = errno;
+    logf("disk0s1: formatter trace v1 active");
+    errno = saved;
+  }
+  return true;
+}
+
 Sys do_open(int64_t dirfd, uint64_t p, int dflags, int mode) {
   char host_path[path::kMax];
   bool follow = !(dflags & (d::O_NOFOLLOW_ | d::O_SYMLINK_));
@@ -223,11 +236,23 @@ Sys do_open(int64_t dirfd, uint64_t p, int dflags, int mode) {
   bool raw;
   uint32_t rdev;
   char image[path::kMax];
+  const bool target = tracing_formatter() && bsd_disk::format_target(host_path) &&
+                      format_log.first(formatter_trace::Stage::open);
+  auto trace_open = [&](const char* stage, int kind, int err) {
+    if (!target) return;
+    const int saved = errno;
+    logf("disk0s1: open %s raw=%d errno=%d", stage, kind, err);
+    errno = saved;
+  };
+  trace_open("requested", -1, 0);
   if (disk_node(host_path, &raw, &rdev, image)) {
     int fd = open(image, (lflags & O_ACCMODE) | O_CLOEXEC);
+    const int err = fd < 0 ? d::err(bsd_disk::open_error(fd, errno)) : 0;
+    trace_open("registered", int(raw), err);
     ILOG(kPath, "open %s (disk image %s) -> %d", host_path, image, fd);
-    return fd < 0 && errno == ENOENT ? Sys::fail(d::ENXIO_) : host(fd);
+    return err ? Sys::fail(err) : Sys::ok(fd);
   }
+  trace_open("unregistered", -1, 0);
   // Android writes the host-side FIFO. Only the guest installer gets a read endpoint.
   // Keep it outside the mounted root: guest and host share a Linux uid.
   if (!strcmp(host_path, "/dev/idroid-quick-actions")) {
@@ -1117,7 +1142,7 @@ Sys eventlink_wait_trap(const uint64_t* a, bool signal) {
 
 }  // namespace
 
-Sys bsd(Ctx& c, int n, const uint64_t* a) {
+static Sys dispatch_bsd(Ctx& c, int n, const uint64_t* a) {
   switch (n) {
     case B_exit: do_exit(static_cast<int>(a[0]));
     case B_read: case B_read_nocancel: {
@@ -1451,7 +1476,14 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
             ILOG(kLoad, "FIODTYPE fd=%d disk=%u:%u result=%s", fd, dev >> 24, dev & 0xffffffu,
                  err ? "EFAULT" : "D_DISK");
           } else {
-            ILOG(kLoad, "FIODTYPE fd=%d result=%s", fd, err == d::EBADF_ ? "EBADF" : "ENOTTY");
+            if (tracing_formatter() && format_log.first(formatter_trace::Stage::descriptor)) {
+              const int saved = errno;
+              ILOG(kLoad, "FIODTYPE fd=%d result=%s log_file=%d", fd, err == d::EBADF_ ? "EBADF" : "ENOTTY",
+                   int(is_log_file(fd)));
+              errno = saved;
+            } else if (!tracing_formatter()) {
+              ILOG(kLoad, "FIODTYPE fd=%d result=%s", fd, err == d::EBADF_ ? "EBADF" : "ENOTTY");
+            }
           }
           return err ? Sys::fail(err) : Sys::ok();
         }
@@ -1983,6 +2015,27 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       return Sys::fail(d::ENOSYS_);
     }
   }
+}
+
+Sys bsd(Ctx& c, int n, const uint64_t* a) {
+  if (!log_on(Log::kLoad)) return dispatch_bsd(c, n, a);
+  const auto stage = formatter_trace::operation(n, a);
+  if (stage == formatter_trace::Stage::none || !tracing_formatter())
+    return dispatch_bsd(c, n, a);
+  const unsigned request = n == gen::B_ioctl ? static_cast<uint32_t>(a[1]) : 0;
+  return format_log.run(stage, [&] {
+    struct stat st;
+    uint32_t dev = 0;
+    // The virtual registry gives disk0s1 BSD Major 1, Minor 1. Recheck on
+    // every candidate before claiming a stage: descriptors can be reused.
+    return fd_is_disk(static_cast<int>(a[0]), &st, &dev) && dev == 0x01000001u;
+  }, [&] { return dispatch_bsd(c, n, a); }, [&](bool returned, int err, uint64_t value) {
+    if (!returned)
+      logf("disk0s1: begin %s request=%#x", bsd_name(n), request);
+    else
+      logf("disk0s1: end %s request=%#x errno=%d result=%llu", bsd_name(n), request,
+           err, static_cast<unsigned long long>(value));
+  });
 }
 
 }  // namespace idroid::trap

@@ -60,6 +60,18 @@ int main() {
   for (const auto* suffix : {"/disks/disk1", "/disks/rdisk0s1", "/disks/nested/disk0s1",
                              "/disks/disk0s1.bak", "/disks2/disk0s1", "/disks/duo-format-ready"})
     assert(!bsd_disk::registered_image((std::string(canonical)+suffix).c_str(), root, lookup, &dev));
+  assert(bsd_disk::format_target("/dev/disk0s1"));
+  assert(bsd_disk::format_target("/dev/rdisk0s1"));
+  for (auto path : {"/dev/disk0s1s1", "/dev/disk0s10", "/dev/rdisk0s1.tmp", "/tmp/disk0s1"})
+    assert(!bsd_disk::format_target(path));
+  const int missing = open(image.c_str(), O_RDONLY);
+  const int saved = errno;
+  assert(missing == -1 && saved == ENOENT);
+  // Simulate an unavailable log descriptor between open and result delivery.
+  assert(write(-1, "x", 1) < 0 && errno == EBADF);
+  assert(bsd_disk::open_error(missing, saved) == ENXIO);
+  assert(bsd_disk::open_error(-1, EACCES) == EACCES);
+  assert(bsd_disk::open_error(0, EBADF) == 0);
   const int fd = open(image.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
   assert(fd >= 0);
   const int alias = dup(fd);

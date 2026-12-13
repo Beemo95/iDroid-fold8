@@ -9,6 +9,17 @@
 
 namespace idroid::bsd_disk {
 
+// Only identify the formatter's intended endpoints. Never print arbitrary paths.
+inline bool format_target(std::string_view path) {
+  return path == "/dev/disk0s1" || path == "/dev/rdisk0s1";
+}
+
+// A failed diagnostic write must not replace the underlying open(2) errno.
+inline int open_error(int fd, int saved_errno) {
+  if (fd >= 0) return 0;
+  return saved_errno == ENOENT ? ENXIO : saved_errno;
+}
+
 // Both block and raw opens resolve to the same backing file. A sibling such
 // as the formatter's ready marker is not itself a device.
 inline bool registered_image(const char* host, std::string_view root,
