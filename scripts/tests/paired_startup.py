@@ -5,11 +5,13 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import select
 import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 CDN = "https://updates.cdn-apple.com/2026FallFCS/"
 # Device.java, FirmwareDownload.java and the stock Test workflow.
@@ -81,20 +83,61 @@ def prepare(target, work, bundle):
     return stage
 
 
+def progress(out, name):
+    if len(out) > 65536:
+        return "overflow"
+    if out and not out.endswith(b"\n"):
+        return "incomplete"
+    marks = [line for line in out.splitlines() if line.startswith(b"startup:") or line == b"done"]
+    expected = MARKS[name]
+    if marks != expected[:len(marks)]:
+        return "unexpected"
+    return f"{len(marks)}/{len(expected)}"
+
+
+def pipe_state(stream, settle=0):
+    # After the deadline: distinguish an open writer from EOF or pending bytes.
+    # Never use late data to pass a case, or emit the contents of the stream.
+    if not select.select([stream], [], [], settle)[0]:
+        return "open"
+    return "pending" if os.read(stream.fileno(), 1) else "eof"
+
+
 def run_case(command, stage, name, timeout=120):
     with subprocess.Popen(command, cwd=stage, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, start_new_session=True) as child:
-        try:
-            out, _ = child.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+        # Preserve the witness even when stdout closes before the launcher exits.
+        # TimeoutExpired.output can be empty during communicate()'s final wait.
+        deadline = time.monotonic() + timeout
+        out = bytearray()
+        while (left := deadline - time.monotonic()) > 0:
+            if not select.select([child.stdout], [], [], left)[0]:
+                break
+            data = os.read(child.stdout.fileno(), 4096)
+            if data:
+                out.extend(data[:65537 - len(out)])
+                continue
             try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            child.wait()
-            return "timeout", False
-        marks = [line for line in out.splitlines() if line.startswith(b"startup:") or line == b"done"]
-        return str(child.returncode), marks == MARKS[name]
+                status = child.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                break
+            seen = progress(out, name)
+            expected = len(MARKS[name])
+            if seen == f"{expected}/{expected}":
+                return str(status), True
+            return f"{status} observed={seen}", False
+
+        status = child.poll()
+        leader = "not_exited" if status is None else f"exited:{status}"
+        pipe = pipe_state(child.stdout)
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        child.wait()
+        cleanup = pipe_state(child.stdout, 0.25)
+        return (f"timeout leader={leader} stdout={pipe} cleanup={cleanup} "
+                f"observed={progress(out, name)}"), False
 
 
 def witness(target, work, stage, bundle, expected, report):
@@ -128,10 +171,10 @@ def witness(target, work, stage, bundle, expected, report):
 
 
 def main(target):
-    if (target not in RESTORES or (platform.system(), platform.machine()) != ("Linux", "aarch64")
+    if (target != "duo" or (platform.system(), platform.machine()) != ("Linux", "aarch64")
             or os.getenv("HOST_KIND") != "github-hosted" or os.getenv("GITHUB_EVENT_NAME") != "push"
             or os.getenv("GITHUB_REPOSITORY") != "Beemo95/iDroid-fold8"
-            or os.getenv("GITHUB_REF") != "refs/heads/test/duo-paired-startup"):
+            or os.getenv("GITHUB_REF") != "refs/heads/test/duo-stdout-state"):
         raise ValueError("not a disposable hosted pair")
     expected = {name: os.environ[name.upper() + "_SHA"] for name in INPUTS}
     bundle = Path("build/pair").resolve()

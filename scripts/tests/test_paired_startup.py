@@ -121,13 +121,47 @@ class Paired(unittest.TestCase):
         with patch.object(pair, "run_case", side_effect=change), self.assertRaises(ValueError):
             pair.witness("duo", self.work, self.work / "stage", self.bundle, self.expected, lambda _: None)
 
+    def test_timeout_separates_body_from_pipe_lifetime(self):
+        cases = [
+            ("import time;time.sleep(4)", "not_exited", "open", "0/1"),
+            ("import time;print('startup:bare_main',flush=True);time.sleep(4)", "not_exited", "open", "1/1"),
+            ("import time,os;print('startup:bare_main',flush=True);os.close(1);time.sleep(4)",
+             "not_exited", "eof", "1/1"),
+            ("import time;print('startup:constructor',flush=True);time.sleep(4)", "not_exited", "open", "1/3"),
+            ("import time;print('startup:other',flush=True);time.sleep(4)", "not_exited", "open", "unexpected"),
+            ("import subprocess;print('startup:bare_main',flush=True);"
+             "subprocess.Popen(['sleep','4']);raise SystemExit(0)", "exited:0", "open", "1/1"),
+            ("import subprocess;subprocess.Popen(['sleep','4']);raise SystemExit(7)", "exited:7", "open", "0/1"),
+        ]
+        for code, leader, pipe, seen in cases:
+            with self.subTest(leader=leader, pipe=pipe, seen=seen):
+                cmd = [sys.executable, "-c", "print('DO_NOT_RELAY',flush=True);" + code]
+                name = "startup" if seen == "1/3" else "mainonly"
+                result = pair.run_case(cmd, self.work, name, timeout=0.6)
+                self.assertEqual(result, (f"timeout leader={leader} stdout={pipe} cleanup=eof observed={seen}", False))
+                self.assertNotIn("DO_NOT_RELAY", str(result))
+
+    def test_private_status_only(self):
+        self.assertEqual(pair.progress(b"startup:constructor\nstartup:main\n", "startup"), "2/3")
+        self.assertEqual(pair.progress(b"startup:bare_main", "mainonly"), "incomplete")
+        self.assertEqual(pair.progress(b"x" * 65537, "mainonly"), "overflow")
+        read, write = os.pipe()
+        with os.fdopen(read, "rb") as stream, os.fdopen(write, "wb", buffering=0) as writer:
+            self.assertEqual(pair.pipe_state(stream), "open")
+            writer.write(b"X")
+            self.assertEqual(pair.pipe_state(stream), "pending")
+            writer.close()
+            self.assertEqual(pair.pipe_state(stream), "eof")
+
     def test_process_outcomes(self):
         for text, code, exact in [("startup:bare_main", 0, True), ("startup:bare_main", 7, True),
                                   ("done", 0, False), ("startup:bare_main\nstartup:bare_main", 0, False)]:
             args = [sys.executable, "-c", "import sys; print(sys.argv[1]);sys.exit(int(sys.argv[2]))", text, str(code)]
-            self.assertEqual(pair.run_case(args, self.work, "mainonly"), (str(code), exact))
+            status = str(code) if exact else f"{code} observed=unexpected"
+            self.assertEqual(pair.run_case(args, self.work, "mainonly"), (status, exact))
         timeout = [sys.executable, "-c", "import time; time.sleep(2)"]
-        self.assertEqual(pair.run_case(timeout, self.work, "startup", timeout=0.05), ("timeout", False))
+        self.assertEqual(pair.run_case(timeout, self.work, "startup", timeout=0.05),
+                         ("timeout leader=not_exited stdout=open cleanup=eof observed=0/3", False))
 
 
 if __name__ == "__main__":
