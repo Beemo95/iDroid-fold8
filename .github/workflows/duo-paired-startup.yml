@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Paired startup (no Duo formatting or boot)
+on:
+  push:
+    branches: [test/duo-paired-startup]
+permissions:
+  contents: read
+concurrency:
+  group: duo-paired-startup
+  cancel-in-progress: false
+
+jobs:
+  engine:
+    if: github.repository == 'Beemo95/iDroid-fold8' && github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      ikernel: ${{ steps.build.outputs.ikernel }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export ANDROID_NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          if ! test -d "$ANDROID_NDK"; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;29.0.14206865' </dev/null >/dev/null
+          fi
+          scripts/build.sh >/dev/null
+          echo "ikernel=$(sha256sum build/android/ikernel | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-${{ github.sha }}
+          path: build/android/ikernel
+          if-no-files-found: error
+          retention-days: 1
+
+  tools:
+    if: github.repository == 'Beemo95/iDroid-fold8' && github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    outputs:
+      fwprep: ${{ steps.build.outputs.fwprep }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache: false
+      - id: build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B scripts/tests/test_paired_startup.py
+          scripts/build-fwprep.sh host >/dev/null
+          echo "fwprep=$(sha256sum build/host/fwprep | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tools-${{ github.sha }}
+          path: build/host/fwprep
+          if-no-files-found: error
+          retention-days: 1
+
+  guests:
+    if: github.repository == 'Beemo95/iDroid-fold8' && github.event.created && github.run_attempt == 1
+    runs-on: xcode-27
+    timeout-minutes: 15
+    outputs:
+      mainonly: ${{ steps.build.outputs.mainonly }}
+      startup: ${{ steps.build.outputs.startup }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p build/guest
+          for name in mainonly startup; do
+            xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=27.0 -O1 -g "tests/guest/$name.c" -o "build/guest/$name"
+            echo "$name=$(shasum -a 256 "build/guest/$name" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: guests-${{ github.sha }}
+          path: |
+            build/guest/mainonly
+            build/guest/startup
+          if-no-files-found: error
+          retention-days: 1
+
+  compare:
+    if: github.run_attempt == 1 && github.event.created
+    needs: [engine, tools, guests]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [phone14, duo]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-${{ github.sha }}
+          path: build/pair
+      - uses: actions/download-artifact@v8
+        with:
+          name: tools-${{ github.sha }}
+          path: build/pair
+      - uses: actions/download-artifact@v8
+        with:
+          name: guests-${{ github.sha }}
+          path: build/pair
+      - name: Check shared inputs and run the two witnesses
+        env:
+          HOST_KIND: ${{ runner.environment }}
+          IKERNEL_SHA: ${{ needs.engine.outputs.ikernel }}
+          FWPREP_SHA: ${{ needs.tools.outputs.fwprep }}
+          MAINONLY_SHA: ${{ needs.guests.outputs.mainonly }}
+          STARTUP_SHA: ${{ needs.guests.outputs.startup }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          ulimit -c 0
+          python3 -B scripts/tests/paired_startup.py "${{ matrix.target }}"
