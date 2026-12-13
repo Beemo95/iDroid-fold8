@@ -29,6 +29,7 @@
 #include "bsd_fd.h"
 #include "bsd_disk.h"
 #include "formatter_trace.h"
+#include "formatter_open.h"
 #include "commpage.h"
 #include "hostlink.h"
 #include "iokit.h"
@@ -216,10 +217,7 @@ bool tracing_formatter() {
   return true;
 }
 
-Sys do_open(int64_t dirfd, uint64_t p, int dflags, int mode) {
-  char host_path[path::kMax];
-  bool follow = !(dflags & (d::O_NOFOLLOW_ | d::O_SYMLINK_));
-  if (int e = at_path(dirfd, p, follow, host_path)) return Sys::fail(e);
+Sys open_resolved(char* host_path, int dflags, int mode) {
   int lflags = d::open_flags_to_linux(dflags);
   if (((lflags & O_ACCMODE) != O_RDONLY || (lflags & (O_CREAT | O_TRUNC | O_APPEND))) &&
       d::is_macos_sealed_host_path(host_path)) {
@@ -286,6 +284,15 @@ Sys do_open(int64_t dirfd, uint64_t p, int dflags, int mode) {
   if (fd >= 0 && creating) d::set_owner(host_path, fd, proc::cred().euid, proc::cred().egid, true, true);
   ILOG(kPath, "open %s -> %d", host_path, fd);
   return host(fd);
+}
+
+Sys do_open(int64_t dirfd, uint64_t p, int dflags, int mode) {
+  char host_path[path::kMax];
+  bool follow = !(dflags & (d::O_NOFOLLOW_ | d::O_SYMLINK_));
+  return formatter_open::watch.run(g_exe_path, gstr(p), host_path,
+      [&] { return at_path(dirfd, p, follow, host_path); },
+      [&] { return open_resolved(host_path, dflags, mode); },
+      [](int err) { return Sys::fail(err); });
 }
 
 Sys do_stat(const char* host_path, bool follow, uint64_t out) {

@@ -30,6 +30,7 @@
 #include "duo_gate.h"
 #include "duo_gpu_mode.h"
 #include "log.h"
+#include "formatter_open.h"
 #include "path.h"
 #include "signals.h"
 #include "threads.h"
@@ -264,6 +265,7 @@ int main(int argc, char** argv) {
   snprintf(g_exe_path, sizeof g_exe_path, "%s", program);
 
   log_init();
+  formatter_open::watch.init(getenv("IDROID_DUO_FORMAT_OPEN_TRACE"), duo_experimental, program);
   if (scratch) path::set_shm_parent(scratch);
   path::set_root(root);
   const auto& guest = identity::get();
