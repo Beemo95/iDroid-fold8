@@ -62,11 +62,19 @@ def smoke(archive):
         payload.mkdir(mode=0o700)
         shutil.copyfile(guest, payload / "startup")
         (payload / "startup").chmod(0o700)
-        if not verify([kernel, "--duo-experimental", "--root", root, "--scratch", scratch,
-                       "--panel-port", "0", "/idroid-smoke/startup"], cwd=stage):
+        print("Duo phase: fixture_staged", flush=True)
+        try:
+            ok = verify([kernel, "--duo-experimental", "--root", root, "--scratch", scratch,
+                         "--panel-port", "0", "/idroid-smoke/startup"], cwd=stage, report=True)
+        except OSError:
+            print("Duo phase: launcher_error", flush=True)
+            raise
+        if not ok:
             raise RuntimeError("Duo startup not verified")
         if (stage / "disks").is_symlink() or (stage / "disks").exists():
+            print("Duo phase: unexpected_disk", flush=True)
             raise RuntimeError("unexpected disk directory")
+        print("Duo phase: cleanup_pending", flush=True)
     print("Duo startup: constructor -> main -> done; exit 0")
 
 

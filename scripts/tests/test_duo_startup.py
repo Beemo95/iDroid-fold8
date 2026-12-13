@@ -44,7 +44,7 @@ class Duo(unittest.TestCase):
             d.smoke(self.archive)
             run.assert_called_once_with([Path("build/android/ikernel").resolve(), "--duo-experimental",
                                          "--root", self.stage / "root", "--scratch", self.stage.parent / "scratch",
-                                         "--panel-port", "0", "/idroid-smoke/startup"], cwd=self.stage)
+                                         "--panel-port", "0", "/idroid-smoke/startup"], cwd=self.stage, report=True)
             self.assertFalse(self.stage.exists())
 
     def test_reject_changed_archive(self):
