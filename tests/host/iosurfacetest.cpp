@@ -58,7 +58,7 @@ uint32_t g_rows = 64;
 uint32_t surface_row_alignment() { return g_rows; }
 bool surface_ram(int*, uint64_t*) { return false; }
 bool surface_gone(uint32_t) { return true; }
-void surface_lock(uint32_t, bool) {}
+bool surface_lock(uint32_t, bool) { return false; }
 }  // namespace gpu
 }  // namespace idroid
 
