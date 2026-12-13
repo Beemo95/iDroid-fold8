@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import duo_startup as d
 
@@ -18,9 +18,9 @@ class Duo(unittest.TestCase):
         os.chdir(tmp.name)
         self.archive = Path("sample")
         self.archive.write_bytes(b"abc")
-        for path in ["build/host/fwprep", "build/android/ikernel", "build/guest/startup"]:
+        for path in ["build/host/fwprep", "build/android/ikernel", "build/guest/startup", "build/guest/mainonly"]:
             p = Path(path)
-            p.parent.mkdir(parents=True)
+            p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(b"fixture")
         for mock in (patch.object(d.platform, "system", return_value="Linux"),
                      patch.object(d.platform, "machine", return_value="aarch64"),
@@ -35,17 +35,28 @@ class Duo(unittest.TestCase):
                                "-ipsw", self.archive.resolve(), "-out", stage])
         self.assertTrue(options["check"])
         self.assertFalse(stage.exists())
-        (stage / "root").mkdir(parents=True)
+        (stage / "root").mkdir(parents=True, exist_ok=True)
         (stage / "duo-status.txt").write_bytes(d.PREPARED)
         self.stage = stage
 
     def test_only_startup(self):
         with patch.object(d.subprocess, "run", self.prepare), patch.object(d, "verify", return_value=True) as run, patch("builtins.print"):
             d.smoke(self.archive)
-            run.assert_called_once_with([Path("build/android/ikernel").resolve(), "--duo-experimental",
-                                         "--root", self.stage / "root", "--scratch", self.stage.parent / "scratch",
-                                         "--panel-port", "0", "/idroid-smoke/startup"], cwd=self.stage, report=True)
+            expected = []
+            for name in ("startup", "mainonly"):
+                expected.append(call([Path("build/android/ikernel").resolve(), "--duo-experimental",
+                                      "--root", self.stage / "root", "--scratch", self.stage.parent / "scratch" / name,
+                                      "--panel-port", "0", "--log", "load", "/idroid-smoke/" + name],
+                                     cwd=self.stage, report=True, timeout=120, main_only=name == "mainonly"))
+            self.assertEqual(run.call_args_list, expected)
             self.assertFalse(self.stage.exists())
+
+    def test_both_required_and_second_runs_after_failure(self):
+        for results in [(True, False), (False, True), (OSError(), True)]:
+            with patch.object(d.subprocess, "run", self.prepare), patch.object(d, "verify", side_effect=results) as run:
+                with self.assertRaises(RuntimeError):
+                    d.smoke(self.archive)
+                self.assertEqual(run.call_count, 2)
 
     def test_reject_changed_archive(self):
         self.archive.write_bytes(b"xyz")

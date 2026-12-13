@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Linux arm64, from repo root: python3 scripts/tests/duo_startup.py LOCAL_IPSW
 
-Use trusted build/{host/fwprep,android/ikernel,guest/startup}. No downloads.
+Use trusted build/{host/fwprep,android/ikernel,guest/startup,guest/mainonly}. No downloads.
 Set TMPDIR to a disposable filesystem with >=40 GiB free. This checks only
 the authored startup guest, NOT boot, disk formatting or a firmware tool.
 """
@@ -37,8 +37,9 @@ def smoke(archive):
         raise RuntimeError("requires an arm64 Linux host")
     build = Path("build").resolve()
     prep, kernel, guest = build / "host/fwprep", build / "android/ikernel", build / "guest/startup"
-    if not all(p.is_file() for p in (prep, kernel, guest)):
-        raise RuntimeError("missing fwprep, ikernel or startup")
+    fixtures = (guest, build / "guest/mainonly")
+    if not all(p.is_file() for p in (prep, kernel, *fixtures)):
+        raise RuntimeError("missing fwprep, ikernel or guest fixture")
     check_archive(archive)
     print("Duo archive verified", flush=True)
     with tempfile.TemporaryDirectory(prefix="duo-startup-") as directory:
@@ -60,22 +61,32 @@ def smoke(archive):
         # A new private directory only. Never overwrite firmware files or aliases.
         payload = root / "idroid-smoke"
         payload.mkdir(mode=0o700)
-        shutil.copyfile(guest, payload / "startup")
-        (payload / "startup").chmod(0o700)
+        for fixture in fixtures:
+            shutil.copyfile(fixture, payload / fixture.name)
+            (payload / fixture.name).chmod(0o700)
         print("Duo phase: fixture_staged", flush=True)
-        try:
-            ok = verify([kernel, "--duo-experimental", "--root", root, "--scratch", scratch,
-                         "--panel-port", "0", "/idroid-smoke/startup"], cwd=stage, report=True)
-        except OSError:
-            print("Duo phase: launcher_error", flush=True)
-            raise
-        if not ok:
+        results = []
+        for fixture in fixtures:
+            name = fixture.name
+            private = scratch / name
+            private.mkdir(mode=0o700)
+            print(f"Duo case: {name} begin", flush=True)
+            try:
+                ok = verify([kernel, "--duo-experimental", "--root", root, "--scratch", private,
+                             "--panel-port", "0", "--log", "load", "/idroid-smoke/" + name],
+                            cwd=stage, report=True, timeout=120, main_only=name == "mainonly")
+            except OSError:
+                print("Duo phase: launcher_error", flush=True)
+                ok = False
+            print(f"Duo case: {name} {'pass' if ok else 'fail'}", flush=True)
+            results.append(ok)
+            if (stage / "disks").is_symlink() or (stage / "disks").exists():
+                print("Duo phase: unexpected_disk", flush=True)
+                raise RuntimeError("unexpected disk directory")
+        if not all(results):
             raise RuntimeError("Duo startup not verified")
-        if (stage / "disks").is_symlink() or (stage / "disks").exists():
-            print("Duo phase: unexpected_disk", flush=True)
-            raise RuntimeError("unexpected disk directory")
         print("Duo phase: cleanup_pending", flush=True)
-    print("Duo startup: constructor -> main -> done; exit 0")
+    print("Duo startup: both controls passed")
 
 
 if __name__ == "__main__":

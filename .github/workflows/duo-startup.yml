@@ -49,19 +49,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Link just the startup witness
+      - name: Link the two startup witnesses
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p build/guest
           xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=27.0 -O1 -g \
             -fobjc-arc -framework Foundation -framework IOKit -lsqlite3 tests/guest/startup.c -o build/guest/startup
+          xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=27.0 -O1 -g tests/guest/mainonly.c -o build/guest/mainonly
           cd build/guest
-          shasum -a 256 startup > startup.sha256
+          shasum -a 256 startup mainonly > startup.sha256
       - uses: actions/upload-artifact@v7
         with:
           name: startup-${{ github.sha }}
           path: |
             build/guest/startup
+            build/guest/mainonly
             build/guest/startup.sha256
           if-no-files-found: error
           retention-days: 1
@@ -96,20 +98,22 @@ jobs:
         run: |
           (cd build/android && sha256sum --check --strict ikernel.sha256)
           (cd build/guest && sha256sum --check --strict startup.sha256)
-          chmod 700 build/android/ikernel build/guest/startup
+          chmod 700 build/android/ikernel build/guest/startup build/guest/mainonly
           file build/android/ikernel | grep -q 'ELF 64-bit.*ARM aarch64'
           python3 - <<'PY'
           import struct
-          with open('build/guest/startup', 'rb') as f:
-              magic, cpu, subtype, kind = struct.unpack('<4I', f.read(16))
-          if (magic, cpu, subtype & 0xffffff, kind) != (0xfeedfacf, 0x100000c, 2, 2):
-              raise SystemExit("Expected arm64e Mach-O executable")
+          for name in ('startup', 'mainonly'):
+              with open('build/guest/' + name, 'rb') as f:
+                  magic, cpu, subtype, kind = struct.unpack('<4I', f.read(16))
+              if (magic, cpu, subtype & 0xffffff, kind) != (0xfeedfacf, 0x100000c, 2, 2):
+                  raise SystemExit("Expected arm64e Mach-O executable")
           PY
           scripts/build-fwprep.sh host >/dev/null
           test -x build/host/fwprep
           python3 -B scripts/tests/test_duo_startup.py >/dev/null
           python3 -B scripts/tests/test_guest_startup.py
-      - name: Verify pinned local restore and run only the startup witness
+          python3 -B scripts/tests/test_duo_summary.py
+      - name: Verify pinned local restore and run only the two startup witnesses
         shell: bash
         run: |
           set -euo pipefail
@@ -127,8 +131,8 @@ jobs:
           test "$(stat -c %s "$archive")" = 13445557143
           # The runner checks the app's SHA-256 before extraction and has no install path.
           if python3 -B scripts/tests/duo_startup.py "$archive" 2>/dev/null | \
-            grep -Ex 'Duo (archive verified|private root prepared|startup: constructor -> main -> done; exit 0|phase: (identity_selected|host_preflight_pass|host_preflight_rejected|cache_prepare_failed|fixture_load_failed|stack_prepare_failed|loader_map_failed|loader_prepared|fixture_staged|launcher_error|unexpected_disk|cleanup_pending)|witness: (constructor|main|done|missing_or_out_of_order)|process: (timeout|leader_not_exited_at_poll|leader_exited_at_poll=-?[0-9]{1,3}|status=-?[0-9]{1,3}))'; then
-            echo 'PASS: Duo startup constructor, main, done, exit 0. No disk or boot tested.'
+            grep -Ex 'Duo (archive verified|private root prepared|startup: both controls passed|case: (startup|mainonly) (begin|pass|fail)|phase: (identity_selected|host_preflight_pass|host_preflight_rejected|cache_prepare_failed|fixture_load_failed|stack_prepare_failed|loader_map_failed|loader_prepared|startup_wait_cleared|fixture_staged|launcher_error|unexpected_disk|cleanup_pending)|activity: (leader_cpu_ticks_advanced|leader_wait_samples_no_ticks|leader_runnable_samples_no_ticks|unknown)|witness: (bare_main|constructor|main|done|missing_or_out_of_order)|process: (timeout|leader_not_exited_at_poll|leader_exited_at_poll=-?[0-9]{1,3}|status=-?[0-9]{1,3}))'; then
+            echo 'PASS: Both Duo startup controls exited 0 with expected markers. No disk or boot tested.'
           else
             echo 'FAIL: Duo input validation, preparation or startup did not complete.'
             exit 1
