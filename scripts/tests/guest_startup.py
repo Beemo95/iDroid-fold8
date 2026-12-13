@@ -34,6 +34,10 @@ def verify(command, timeout=120, *, cwd=None, report=False):
         try:
             output, _ = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
+            # communicate() also waits for pipe EOF. A descendant can keep
+            # that pipe open after the leader exits. Sample before cleanup:
+            # proc.wait() after SIGKILL cannot recover this distinction.
+            status = proc.poll()
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -41,6 +45,8 @@ def verify(command, timeout=120, *, cwd=None, report=False):
             proc.wait()
             if report:
                 _report(exc.output or b"", None)
+                print("Duo process: " + ("leader_not_exited_at_poll" if status is None else
+                      "leader_exited_at_poll=" + str(status)), flush=True)
             return False
     if report:
         _report(output, proc.returncode)
